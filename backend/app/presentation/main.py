@@ -8,10 +8,27 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.domain.policies import CentralAuthorizationPolicy
+from app.domain.ports import (
+    ChallengeStorePort,
+    ClockPort,
+    MailerPort,
+    PasskeyProviderPort,
+    PasswordHasherPort,
+    TokenProviderPort,
+)
 from app.infrastructure.config.settings import Settings, get_settings
 from app.infrastructure.db.session import DatabaseManager, db_manager
+from app.infrastructure.mail import create_mailer_from_settings
+from app.infrastructure.security import (
+    Argon2PasswordHasher,
+    InMemoryChallengeStore,
+    JwtTokenProvider,
+    WebAuthnPasskeyProvider,
+)
 from app.presentation.api.health import router as health_router
 from app.presentation.api.v1 import v1_router
+from app.presentation.dependencies.auth import UtcSystemClock
 from app.presentation.errors.problem_details import register_exception_handlers
 from app.presentation.middleware.request_id import RequestIdMiddleware
 
@@ -20,6 +37,13 @@ def create_app(
     settings: Settings | None = None,
     *,
     database_manager: DatabaseManager | None = None,
+    password_hasher: PasswordHasherPort | None = None,
+    token_provider: TokenProviderPort | None = None,
+    mailer: MailerPort | None = None,
+    passkey_provider: PasskeyProviderPort | None = None,
+    challenge_store: ChallengeStorePort | None = None,
+    clock: ClockPort | None = None,
+    auth_policy: CentralAuthorizationPolicy | None = None,
 ) -> FastAPI:
     """Build and configure a clean FastAPI application instance."""
     cfg = settings or get_settings()
@@ -44,6 +68,13 @@ def create_app(
     )
     app.state.settings = cfg
     app.state.db_manager = active_db_manager
+    app.state.password_hasher = password_hasher or Argon2PasswordHasher()
+    app.state.token_provider = token_provider or JwtTokenProvider.from_settings(cfg)
+    app.state.mailer = mailer or create_mailer_from_settings(cfg)
+    app.state.passkey_provider = passkey_provider or WebAuthnPasskeyProvider.from_settings(cfg)
+    app.state.challenge_store = challenge_store or InMemoryChallengeStore()
+    app.state.clock = clock or UtcSystemClock()
+    app.state.auth_policy = auth_policy or CentralAuthorizationPolicy()
 
     # Exception handlers (RFC 7807 Problem Details)
     register_exception_handlers(app)

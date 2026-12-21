@@ -144,6 +144,7 @@ class PasswordResetTokenModel(TenantScopedMixin, Base):
     token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ip_address: Mapped[str | None] = mapped_column(INET, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -199,10 +200,18 @@ class WebAuthnCredentialModel(TenantScopedMixin, TimestampMixin, Base):
         default=False,
         server_default=text("false"),
     )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=text("true"),
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
         CheckConstraint("sign_count >= 0", name="sign_count_non_negative"),
+        CheckConstraint("revoked_at IS NULL OR is_active = FALSE", name="revoked_inactive_check"),
         Index("uq_webauthn_credential_id", "credential_id", unique=True),
         Index("idx_webauthn_tenant_user", "tenant_id", "user_id"),
     )

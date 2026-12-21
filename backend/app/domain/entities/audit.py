@@ -20,7 +20,7 @@ class SystemLog:
     log_id: int | None = None
     user_id: int | None = None
     table_affected: str | None = None
-    record_id: int | None = None
+    record_id: int | str | None = None
     old_values: dict[str, Any] | None = None
     new_values: dict[str, Any] | None = None
     ip_address: str | None = None

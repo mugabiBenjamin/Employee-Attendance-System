@@ -1,10 +1,22 @@
-"""Unit of Work transaction boundary protocol."""
+"""Unit of Work transaction boundary protocols."""
 
 from __future__ import annotations
 
 from types import TracebackType
 from typing import Protocol, Self, runtime_checkable
 from uuid import UUID
+
+from app.domain.ports.repositories import (
+    EmployeeHierarchyRepository,
+    PasswordResetTokenRepository,
+    RefreshTokenRepository,
+    RoleRepository,
+    SystemLogRepository,
+    TenantRepository,
+    UserRepository,
+    UserRoleRepository,
+    WebAuthnCredentialRepository,
+)
 
 
 @runtime_checkable
@@ -40,3 +52,18 @@ class UnitOfWork(Protocol):
     async def rollback(self) -> None:
         """Roll back the current transaction."""
         ...
+
+
+@runtime_checkable
+class AuthUnitOfWork(UnitOfWork, Protocol):
+    """Unit of Work exposing repositories required by authentication and audit use cases."""
+
+    tenants: TenantRepository
+    users: UserRepository
+    roles: RoleRepository
+    user_roles: UserRoleRepository
+    employee_hierarchy: EmployeeHierarchyRepository
+    refresh_tokens: RefreshTokenRepository
+    password_reset_tokens: PasswordResetTokenRepository
+    webauthn_credentials: WebAuthnCredentialRepository
+    system_logs: SystemLogRepository
