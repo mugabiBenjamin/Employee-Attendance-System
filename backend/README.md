@@ -1,59 +1,184 @@
-# backend
+# Employee Attendance & Leave Management System — Backend API
 
-- [Installation](#installation)
-- [Usage](#usage)
-- [Project Structure](#project-structure)
-- [Environment Variables](#environment-variables)
+Production-grade, **multi-tenant SaaS REST API** built with **Python 3.14**, **FastAPI**, **SQLAlchemy 2.0 (async)**, and **PostgreSQL 16** following **Clean Architecture** and **SOLID** principles.
 
-## Installation
+Designed for local PostgreSQL in development, **Neon Serverless PostgreSQL** in production, and self-contained Docker hosting on **Render** (no Celery worker or mandatory Redis required).
 
-```bash
-uv sync
-```
+---
 
-## Usage
+## Architecture Overview
 
-```bash
-cd backend/
-
-source .venv/bin/activate
-
-uv run uvicorn app.main:app --reload
-
-# OR traditional
-uvicorn app.main:app --reload
-```
-
-## Project Structure
+The backend enforces strict inward-only dependencies verified by AST boundary tests (`tests/unit/domain/` & `tests/unit/phase2/`):
 
 ```plaintext
-.
-└── backend
-    ├── README.md
-    └── backend/
-        ├── README.md
-        ├── pyproject.toml
-        ├── uv.lock
-        ├── .env.example
-        └── app/
-            └── main.py
+backend/
+├── app/
+│   ├── domain/                  # Pure Python 3.14 — ZERO FastAPI/SQLAlchemy/Pydantic/Redis imports
+│   │   ├── entities/            # 24 multi-tenant aggregates (Tenant, User, Attendance, Leave, Shift...)
+│   │   ├── value_objects/       # Immutable validated types (TenantId, Email, DateRange, Money, ShiftWindow...)
+│   │   ├── enums.py             # StrEnums + hierarchical RBAC PERMISSION_GROUPS
+│   │   ├── exceptions.py        # DomainError hierarchy (mapped to RFC 7807 in presentation/)
+│   │   ├── policies/            # CentralAuthorizationPolicy (RBAC + ReBAC hierarchy + tenant isolation)
+│   │   └── ports/               # typing.Protocol contracts (UnitOfWork, repositories, CachePort, MailerPort...)
+│   ├── application/             # Use-case orchestration — depends ONLY on domain/ + stdlib
+│   │   ├── dto/                 # Strict allow-listed command/response dataclasses (no mass assignment)
+│   │   ├── services/            # Auth, Audit, Onboarding, Org, Shift, Holiday, Attendance, Corrections, Overtime, Leave
+│   │   └── jobs/                # InProcessJobRunner (bounded concurrency, retries) + CSV/PDF/view-refresh handlers
+│   ├── infrastructure/          # Concrete adapters implementing domain/ports/
+│   │   ├── config/              # pydantic-settings (local Postgres + Neon SSL/pooler auto-detection)
+│   │   ├── db/                  # AsyncEngine, SqlAlchemyUnitOfWork, RLS context, 24 ORM models + repositories
+│   │   ├── cache/               # Stampede-proof CacheService (single-flight, XFetch, jitter, negative cache, Bloom, Redis+LRU)
+│   │   ├── rate_limit/          # 3-layer Token-Bucket limiter (per-endpoint, per-user, per-tenant; Redis Lua + memory)
+│   │   ├── resilience/          # Exponential jittered retry, CircuitBreaker, PostgreSQL Idempotency-Key store
+│   │   ├── security/            # Argon2id (+ legacy bcrypt rehash), 15m JWTs, rotating refresh tokens, py_webauthn passkeys
+│   │   ├── observability/       # structlog JSON logs, Prometheus RED /metrics, OpenTelemetry tracing
+│   │   ├── mail/                # Resilient SMTP adapter (timeout + retry + circuit breaker + LogMailer fallback)
+│   │   └── reporting/           # ReportLab PDF table renderer
+│   └── presentation/            # FastAPI HTTP delivery layer
+│       ├── main.py              # App factory, lifespan (cache + job runner + periodic summary refresh), /metrics
+│       ├── middleware/          # RequestId, SecurityHeaders, Observability, RateLimit, Idempotency
+│       ├── errors/              # RFC 7807 Problem Details (application/problem+json) handlers
+│       ├── dependencies/        # Bearer JWT -> ActorContext, RLS-scoped UoW, service & policy factories
+│       └── api/v1/              # Non-shadowed RESTful routers (85 OpenAPI 3.1 routes)
+├── alembic/                     # Async Alembic migrations (ENUMs, composite indexes, materialized view, FORCE RLS)
+├── tests/                       # 6-layer test pyramid (unit, integration, contract, e2e, failure, load)
+├── Dockerfile                   # Multi-stage Python 3.14-slim + uv non-root container
+├── docker-compose.yml           # Local PostgreSQL 16 + Redis 7
+└── pyproject.toml / uv.lock     # Python >=3.14 dependencies & tool config (ruff, mypy, pytest)
 ```
 
-## Environment Variables
+---
 
-From `env.example` create an `.env` file
+## Local Development Setup
 
-## Generate a Secret Key
+### Prerequisites
+- **Python 3.14+** and **[uv](https://docs.astral.sh/uv/)**
+- **Docker** (for local PostgreSQL 16 + optional Redis 7 via `docker compose`)
+
+### 1. Install dependencies & configure environment
 
 ```bash
-python -c "import secrets; print(secrets.token_hex(32))"
-
-# Or use the OpenSSL command:
-openssl rand -hex 32
-
-# Both generate a 32-byte hex string. Copy the output and use it as your SECRET_KEY in the auth file.
+cd backend
+cp .env.example .env
+uv sync --frozen
 ```
 
-### Note: `bcrypt 4.3.0+` has breaking changes with passlib
+Generate cryptographically strong secrets for `SECRET_KEY` and `JWT_SECRET_KEY`:
 
-[Back to Top](#backend)
+```bash
+uv run python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+### 2. Start PostgreSQL 16 (and optional Redis 7)
+
+```bash
+docker compose up -d
+```
+
+### 3. Run database migrations & start the API
+
+```bash
+uv run alembic upgrade head
+uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+```
+
+Interactive OpenAPI docs: `http://localhost:8000/docs`  
+Health probes: `GET /health/live`, `GET /health/ready`  
+Prometheus metrics: `GET /metrics`
+
+---
+
+## Database, Neon Serverless & Row-Level Security (RLS)
+
+### Local PostgreSQL vs. Neon Serverless PostgreSQL
+Both environments run identical Alembic migrations. `app/infrastructure/config/settings.py` automatically detects Neon URLs (`*.neon.tech` and `-pooler.` endpoints):
+- Normalizes `postgres://` / `postgresql://` schemes to `postgresql+asyncpg://`.
+- Enforces SSL (`sslmode=require`) automatically for `neon.tech` hosts.
+- Disables asyncpg prepared-statement caches (`statement_cache_size=0`) when connected through PgBouncer or a Neon pooler (`-pooler.` or `DATABASE_USE_POOLER=true`).
+- Enables `pool_pre_ping=true` and `pool_recycle=300` to recover cleanly from Neon scale-to-zero.
+
+Recommended Neon environment variables:
+- `DATABASE_URL`: Pooled runtime connection string (`-pooler.` endpoint) using a least-privilege role.
+- `DATABASE_MIGRATION_URL`: Direct (unpooled) owner connection string used by `alembic upgrade head`.
+- `DATABASE_APP_URL` *(optional)*: Overrides `DATABASE_URL` at runtime when separating owner vs. runtime credentials locally.
+
+### Least-Privilege RLS Role (`eas_app`)
+All 23 tenant-scoped tables enforce `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY` with policies scoped to `current_setting('app.current_tenant_id', true)::uuid`. Because PostgreSQL superusers and `BYPASSRLS` roles bypass RLS policies, production and integration tests run runtime queries as a least-privilege `NOSUPERUSER NOBYPASSRLS` role (`eas_app`):
+
+```sql
+CREATE ROLE eas_app LOGIN PASSWORD '<strong-password>' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+```
+
+Migrations (`0001`–`0004`) automatically grant `SELECT/INSERT/UPDATE/DELETE` on tables, `USAGE/SELECT` on sequences, and `EXECUTE` on `SECURITY DEFINER` tenant-lookup/view-refresh helpers whenever `eas_app` exists. Every request transaction binds `SET LOCAL app.current_tenant_id` and `SET LOCAL app.current_user_id` via `SqlAlchemyUnitOfWork.set_tenant_context(...)`.
+
+---
+
+## Core SaaS Flows
+
+### 1. Multi-Tenant Onboarding
+1. **Register Tenant** — `POST /api/v1/onboarding/tenants/register`  
+   Atomically creates the tenant, seeds 5 default RBAC roles (`employee`, `manager`, `hr`, `admin`, `super_admin`), seeds starter Annual/Sick `leave_policies`, creates the `"General"` department, creates the founding `super_admin` (Argon2id), sets the `HttpOnly` refresh cookie, and returns an access token.
+2. **Invite Employee** — `POST /api/v1/onboarding/invitations` *(HR/Admin)*  
+   Generates a single-use, 72-hour SHA-256-hashed invite token (`<tenant_uuid>.<secret>`) with pre-assigned role, department, supervisor, employee type, and optional shift pattern. List active invites via `GET /api/v1/onboarding/invitations`.
+3. **Accept Invitation** — `POST /api/v1/onboarding/invitations/accept`  
+   Validates the invite token, creates the user, assigns role + primary department (synced with `users.department_id`) + reporting hierarchy + initial `leave_balances` + optional `shift_assignment`, and issues a session.
+4. **Onboarding Checklist** — `GET /api/v1/onboarding/status`  
+   Returns completion flags (`profile_completed`, `has_emergency_contact`, `has_passkey`, `has_primary_department`, `has_active_shift`) and `completion_percentage`.
+
+### 2. Authentication, Passkeys (WebAuthn) & Password Reset
+- **Password Login**: `POST /api/v1/auth/login` (Argon2id primary with transparent legacy bcrypt rehash; returns 15m JWT access token + `HttpOnly; SameSite=Lax` refresh cookie).
+- **Rotating Refresh Tokens**: `POST /api/v1/auth/refresh` rotates the opaque refresh token; reusing an already-rotated token immediately revokes the entire token family.
+- **Logout**: `POST /api/v1/auth/logout` revokes the refresh token in PostgreSQL, clears the cookie, and logs `LOGOUT`.
+- **Passkeys / WebAuthn**: `POST /api/v1/auth/passkeys/register/{options,verify}` and `POST /api/v1/auth/passkeys/login/{options,verify}` (enforces monotonic `sign_count` clone detection).
+- **Password Reset**: `POST /api/v1/auth/password-reset/{request,confirm}` issues single-use hashed tokens and revokes all active refresh sessions on confirmation.
+
+### 3. Safe Retries with `Idempotency-Key`
+Mutating `/api/v1/*` endpoints (`POST`, `PUT`, `PATCH`) support an `Idempotency-Key` header (1–128 chars `[A-Za-z0-9_-:.]`):
+- Replaying the same key with the same request body returns the stored status/JSON with `X-Idempotency-Replayed: true` without duplicating writes.
+- Reusing the same key with a different payload returns `409 Conflict` (`application/problem+json`, `code: "idempotency_conflict"`).
+
+---
+
+## Testing, Linting & Type Checking
+
+All quality checks run from `backend/`:
+
+```bash
+# Lint & static type checking
+uv run ruff check app tests alembic
+uv run mypy app
+
+# Full 6-layer test pyramid with coverage gate
+uv run pytest --cov=app --cov-fail-under=80 -v
+
+# Run individual test pyramid layers
+uv run pytest -m unit -v          # Pure domain, policy engine, services, cache/breaker/jobs
+uv run pytest -m contract -v      # OpenAPI 3.1 snapshot drift, route shadowing, RFC 7807 schemas
+uv run pytest -m integration -v   # Real PostgreSQL (RLS isolation, EXPLAIN indexes, Alembic, API)
+uv run pytest -m e2e -v           # Multi-step journeys (onboarding, attendance/leave, security/passkeys)
+uv run pytest -m failure -v       # Chaos tests (Redis down, SMTP breaker, lock contention, races)
+uv run pytest -m load -v          # Headless Locust smoke test against live Uvicorn + Postgres
+```
+
+To run the interactive Locust load profile manually against a running server:
+
+```bash
+uv run locust -f tests/load/locustfile.py --host http://localhost:8000
+```
+
+---
+
+## Deploying to Render & Keep-Warm Cron
+
+1. **Blueprint Deploy (`render.yaml`)**:  
+   Connect this repository in Render using the root `render.yaml` blueprint. Render builds `backend/Dockerfile` (`rootDir: backend`), runs `preDeployCommand: uv run alembic upgrade head`, and monitors `healthCheckPath: /health/ready`.
+2. **Required Render Environment Variables**:
+   - `DATABASE_URL` — Neon Serverless PostgreSQL connection string (`sslmode=require`).
+   - `DATABASE_MIGRATION_URL` — Direct (unpooled) Neon connection string for Alembic migrations.
+   - `WEBAUTHN_RP_ID` & `WEBAUTHN_ORIGIN` — Your production domain and frontend origin.
+   - `CORS_ORIGINS` — JSON array of allowed frontend origins.
+   - `REDIS_URL` *(optional)* — Leave empty to use the built-in in-memory LRU cache & rate limiter automatically.
+   - `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` *(optional)* — Falls back to structured JSON logging when unset.
+   - `SECRET_KEY` and `JWT_SECRET_KEY` are auto-generated by `render.yaml` (`generateValue: true`).
+3. **14-Minute Keep-Warm Cron (`.github/workflows/keep-warm.yml`)**:  
+   To prevent Render free-tier 15-minute idle spin-downs, set the GitHub Actions repository variable **`RENDER_API_URL`** (e.g., `https://your-service.onrender.com`) under **Settings → Secrets and variables → Actions → Variables**. The scheduled workflow pings `${RENDER_API_URL}/health/ready` every 14 minutes (`*/14 * * * *`).
