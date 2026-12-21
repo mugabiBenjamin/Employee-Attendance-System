@@ -7,7 +7,7 @@ from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, or_, select, text, update
+from sqlalchemy import and_, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.entities import (
@@ -185,6 +185,8 @@ def _to_system_log(row: SystemLogModel) -> SystemLog:
         user_agent=row.user_agent,
         request_id=row.request_id,
         timestamp=row.timestamp,
+        is_active=row.is_active,
+        deleted_at=row.deleted_at,
     )
 
 
@@ -434,6 +436,15 @@ class SqlAlchemyUserRoleRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
+    async def get_by_id(self, tenant_id: UUID, user_role_id: int) -> UserRole | None:
+        stmt = select(UserRoleModel).where(
+            UserRoleModel.tenant_id == tenant_id,
+            UserRoleModel.user_role_id == user_role_id,
+            UserRoleModel.deleted_at.is_(None),
+        )
+        row = (await self._session.execute(stmt)).scalar_one_or_none()
+        return _to_user_role(row) if row is not None else None
+
     async def list_for_user(self, tenant_id: UUID, user_id: int) -> Sequence[UserRole]:
         stmt = select(UserRoleModel).where(
             UserRoleModel.tenant_id == tenant_id,
@@ -517,6 +528,27 @@ class SqlAlchemyEmployeeHierarchyRepository:
         )
         row = (await self._session.execute(stmt)).scalar_one_or_none()
         return _to_hierarchy(row) if row is not None else None
+
+    async def list_active(
+        self,
+        tenant_id: UUID,
+        *,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> Sequence[EmployeeHierarchy]:
+        stmt = (
+            select(EmployeeHierarchyModel)
+            .where(
+                EmployeeHierarchyModel.tenant_id == tenant_id,
+                EmployeeHierarchyModel.is_active.is_(True),
+                EmployeeHierarchyModel.deleted_at.is_(None),
+            )
+            .order_by(EmployeeHierarchyModel.hierarchy_id.asc())
+            .limit(limit)
+            .offset(offset)
+        )
+        rows = (await self._session.execute(stmt)).scalars().all()
+        return [_to_hierarchy(r) for r in rows]
 
     async def list_supervisors(
         self, tenant_id: UUID, employee_id: int
@@ -887,6 +919,15 @@ class SqlAlchemySystemLogRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
+    async def get_by_id(self, tenant_id: UUID, log_id: int) -> SystemLog | None:
+        stmt = select(SystemLogModel).where(
+            SystemLogModel.tenant_id == tenant_id,
+            SystemLogModel.log_id == log_id,
+            SystemLogModel.deleted_at.is_(None),
+        )
+        row = (await self._session.execute(stmt)).scalar_one_or_none()
+        return _to_system_log(row) if row is not None else None
+
     async def create(self, log: SystemLog) -> SystemLog:
         model = SystemLogModel(
             tenant_id=log.tenant_id,
@@ -899,8 +940,26 @@ class SqlAlchemySystemLogRepository:
             ip_address=log.ip_address,
             user_agent=log.user_agent,
             request_id=log.request_id,
+            is_active=log.is_active,
+            deleted_at=log.deleted_at,
         )
         self._session.add(model)
+        await self._session.flush()
+        await self._session.refresh(model)
+        return _to_system_log(model)
+
+    async def update(self, log: SystemLog) -> SystemLog:
+        if log.log_id is None:
+            raise NotFoundError(resource="SystemLog", identifier=None)
+        stmt = select(SystemLogModel).where(
+            SystemLogModel.tenant_id == log.tenant_id,
+            SystemLogModel.log_id == log.log_id,
+        )
+        model = (await self._session.execute(stmt)).scalar_one_or_none()
+        if model is None:
+            raise NotFoundError(resource="SystemLog", identifier=log.log_id)
+        model.is_active = log.is_active
+        model.deleted_at = log.deleted_at
         await self._session.flush()
         await self._session.refresh(model)
         return _to_system_log(model)
@@ -916,7 +975,11 @@ class SqlAlchemySystemLogRepository:
         limit: int = 100,
         offset: int = 0,
     ) -> Sequence[SystemLog]:
-        conditions = [SystemLogModel.tenant_id == tenant_id]
+        conditions = [
+            SystemLogModel.tenant_id == tenant_id,
+            SystemLogModel.is_active.is_(True),
+            SystemLogModel.deleted_at.is_(None),
+        ]
         if user_id is not None:
             conditions.append(SystemLogModel.user_id == user_id)
         if action is not None:
@@ -935,3 +998,27 @@ class SqlAlchemySystemLogRepository:
         )
         rows = (await self._session.execute(stmt)).scalars().all()
         return [_to_system_log(r) for r in rows]
+
+    async def count_by_action(
+        self,
+        tenant_id: UUID,
+        *,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+    ) -> dict[SystemAction, int]:
+        conditions = [
+            SystemLogModel.tenant_id == tenant_id,
+            SystemLogModel.is_active.is_(True),
+            SystemLogModel.deleted_at.is_(None),
+        ]
+        if start_time is not None:
+            conditions.append(SystemLogModel.timestamp >= start_time)
+        if end_time is not None:
+            conditions.append(SystemLogModel.timestamp <= end_time)
+        stmt = (
+            select(SystemLogModel.action, func.count(SystemLogModel.log_id))
+            .where(and_(*conditions))
+            .group_by(SystemLogModel.action)
+        )
+        rows = (await self._session.execute(stmt)).all()
+        return {SystemAction(action): int(count) for action, count in rows}

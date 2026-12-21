@@ -7,12 +7,20 @@ from typing import Protocol, Self, runtime_checkable
 from uuid import UUID
 
 from app.domain.ports.repositories import (
+    DepartmentRepository,
+    EmergencyContactRepository,
     EmployeeHierarchyRepository,
+    EmployeeInvitationRepository,
+    LeaveBalanceRepository,
+    LeavePolicyRepository,
     PasswordResetTokenRepository,
     RefreshTokenRepository,
     RoleRepository,
+    ShiftAssignmentRepository,
+    ShiftPatternRepository,
     SystemLogRepository,
     TenantRepository,
+    UserDepartmentRepository,
     UserRepository,
     UserRoleRepository,
     WebAuthnCredentialRepository,
@@ -67,3 +75,17 @@ class AuthUnitOfWork(UnitOfWork, Protocol):
     password_reset_tokens: PasswordResetTokenRepository
     webauthn_credentials: WebAuthnCredentialRepository
     system_logs: SystemLogRepository
+
+
+@runtime_checkable
+class OrganizationUnitOfWork(AuthUnitOfWork, Protocol):
+    """Unit of Work exposing repositories for multi-tenant onboarding and org domains."""
+
+    departments: DepartmentRepository
+    user_departments: UserDepartmentRepository
+    emergency_contacts: EmergencyContactRepository
+    invitations: EmployeeInvitationRepository
+    leave_policies: LeavePolicyRepository
+    leave_balances: LeaveBalanceRepository
+    shift_patterns: ShiftPatternRepository
+    shift_assignments: ShiftAssignmentRepository

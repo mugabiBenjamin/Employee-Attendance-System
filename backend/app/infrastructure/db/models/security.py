@@ -56,8 +56,20 @@ class SystemLogModel(TenantScopedMixin, Base):
         nullable=False,
         server_default=func.now(),
     )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=text("true"),
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        default=None,
+    )
 
     __table_args__ = (
+        CheckConstraint("deleted_at IS NULL OR is_active = FALSE", name="soft_delete_check"),
         Index("idx_system_logs_tenant_timestamp_desc", "tenant_id", text("timestamp DESC")),
         Index(
             "idx_system_logs_tenant_user_timestamp",

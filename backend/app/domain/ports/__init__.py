@@ -47,7 +47,11 @@ from app.domain.ports.security import (
     WebAuthnVerifiedAuthentication,
     WebAuthnVerifiedRegistration,
 )
-from app.domain.ports.unit_of_work import AuthUnitOfWork, UnitOfWork
+from app.domain.ports.unit_of_work import (
+    AuthUnitOfWork,
+    OrganizationUnitOfWork,
+    UnitOfWork,
+)
 
 __all__ = [
     "AttendanceRecordRepository",
@@ -71,6 +75,7 @@ __all__ = [
     "LeavePolicyRepository",
     "LeaveRequestRepository",
     "MailerPort",
+    "OrganizationUnitOfWork",
     "OvertimeRecordRepository",
     "PasskeyProviderPort",
     "PasswordHasherPort",

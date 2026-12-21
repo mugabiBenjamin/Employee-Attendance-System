@@ -90,6 +90,7 @@ class RoleRepository(Protocol):
 class UserRoleRepository(Protocol):
     """Persistence contract for :class:`UserRole` assignments."""
 
+    async def get_by_id(self, tenant_id: UUID, user_role_id: int) -> UserRole | None: ...
     async def list_for_user(self, tenant_id: UUID, user_id: int) -> Sequence[UserRole]: ...
     async def list_for_role(self, tenant_id: UUID, role_id: int) -> Sequence[UserRole]: ...
     async def create(self, assignment: UserRole) -> UserRole: ...
@@ -113,6 +114,9 @@ class DepartmentRepository(Protocol):
 class UserDepartmentRepository(Protocol):
     """Persistence contract for :class:`UserDepartment` memberships."""
 
+    async def get_by_id(
+        self, tenant_id: UUID, user_department_id: int
+    ) -> UserDepartment | None: ...
     async def list_for_user(self, tenant_id: UUID, user_id: int) -> Sequence[UserDepartment]: ...
     async def list_for_department(
         self, tenant_id: UUID, department_id: int
@@ -127,6 +131,9 @@ class EmployeeHierarchyRepository(Protocol):
     """Persistence contract for :class:`EmployeeHierarchy` reporting lines."""
 
     async def get_by_id(self, tenant_id: UUID, hierarchy_id: int) -> EmployeeHierarchy | None: ...
+    async def list_active(
+        self, tenant_id: UUID, *, limit: int = 100, offset: int = 0
+    ) -> Sequence[EmployeeHierarchy]: ...
     async def list_supervisors(
         self, tenant_id: UUID, employee_id: int
     ) -> Sequence[EmployeeHierarchy]: ...
@@ -144,6 +151,14 @@ class EmergencyContactRepository(Protocol):
 
     async def get_by_id(self, tenant_id: UUID, contact_id: int) -> EmergencyContact | None: ...
     async def list_for_user(self, tenant_id: UUID, user_id: int) -> Sequence[EmergencyContact]: ...
+    async def list_active(
+        self,
+        tenant_id: UUID,
+        *,
+        user_id: int | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> Sequence[EmergencyContact]: ...
     async def count_active_for_user(self, tenant_id: UUID, user_id: int) -> int: ...
     async def create(self, contact: EmergencyContact) -> EmergencyContact: ...
     async def update(self, contact: EmergencyContact) -> EmergencyContact: ...
@@ -380,6 +395,7 @@ class SystemLogRepository(Protocol):
     """Persistence contract for immutable :class:`SystemLog` audit entries."""
 
     async def create(self, log: SystemLog) -> SystemLog: ...
+    async def get_by_id(self, tenant_id: UUID, log_id: int) -> SystemLog | None: ...
     async def list_logs(
         self,
         tenant_id: UUID,
@@ -391,6 +407,13 @@ class SystemLogRepository(Protocol):
         limit: int = 100,
         offset: int = 0,
     ) -> Sequence[SystemLog]: ...
+    async def count_by_action(
+        self,
+        tenant_id: UUID,
+        *,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+    ) -> dict[SystemAction, int]: ...
 
 
 @runtime_checkable
