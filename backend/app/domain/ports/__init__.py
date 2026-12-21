@@ -37,17 +37,25 @@ from app.domain.ports.runtime import (
     JobQueuePort,
 )
 from app.domain.ports.security import (
+    ChallengeStorePort,
+    PasskeyProviderPort,
     PasswordHasherPort,
     TokenPayload,
     TokenProviderPort,
+    WebAuthnAuthenticationOptions,
+    WebAuthnRegistrationOptions,
+    WebAuthnVerifiedAuthentication,
+    WebAuthnVerifiedRegistration,
 )
-from app.domain.ports.unit_of_work import UnitOfWork
+from app.domain.ports.unit_of_work import AuthUnitOfWork, UnitOfWork
 
 __all__ = [
     "AttendanceRecordRepository",
     "AttendanceSummaryRepository",
+    "AuthUnitOfWork",
     "BloomFilterPort",
     "CachePort",
+    "ChallengeStorePort",
     "ClockPort",
     "DepartmentRepository",
     "EmailMessage",
@@ -64,6 +72,7 @@ __all__ = [
     "LeaveRequestRepository",
     "MailerPort",
     "OvertimeRecordRepository",
+    "PasskeyProviderPort",
     "PasswordHasherPort",
     "PasswordResetTokenRepository",
     "RefreshTokenRepository",
@@ -79,5 +88,9 @@ __all__ = [
     "UserDepartmentRepository",
     "UserRepository",
     "UserRoleRepository",
+    "WebAuthnAuthenticationOptions",
     "WebAuthnCredentialRepository",
+    "WebAuthnRegistrationOptions",
+    "WebAuthnVerifiedAuthentication",
+    "WebAuthnVerifiedRegistration",
 ]

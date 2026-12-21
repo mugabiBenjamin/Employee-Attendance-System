@@ -15,7 +15,29 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
+from app.domain.ports.repositories import (
+    EmployeeHierarchyRepository,
+    PasswordResetTokenRepository,
+    RefreshTokenRepository,
+    RoleRepository,
+    SystemLogRepository,
+    TenantRepository,
+    UserRepository,
+    UserRoleRepository,
+    WebAuthnCredentialRepository,
+)
 from app.infrastructure.config.settings import Settings, get_settings
+from app.infrastructure.db.repositories import (
+    SqlAlchemyEmployeeHierarchyRepository,
+    SqlAlchemyPasswordResetTokenRepository,
+    SqlAlchemyRefreshTokenRepository,
+    SqlAlchemyRoleRepository,
+    SqlAlchemySystemLogRepository,
+    SqlAlchemyTenantRepository,
+    SqlAlchemyUserRepository,
+    SqlAlchemyUserRoleRepository,
+    SqlAlchemyWebAuthnCredentialRepository,
+)
 
 
 def create_db_engine(
@@ -141,6 +163,16 @@ class SqlAlchemyUnitOfWork:
     Guarantees transactional atomicity and transaction-local PostgreSQL RLS scoping.
     """
 
+    tenants: TenantRepository
+    users: UserRepository
+    roles: RoleRepository
+    user_roles: UserRoleRepository
+    employee_hierarchy: EmployeeHierarchyRepository
+    refresh_tokens: RefreshTokenRepository
+    password_reset_tokens: PasswordResetTokenRepository
+    webauthn_credentials: WebAuthnCredentialRepository
+    system_logs: SystemLogRepository
+
     def __init__(
         self,
         session_factory: async_sessionmaker[AsyncSession],
@@ -163,6 +195,15 @@ class SqlAlchemyUnitOfWork:
     async def __aenter__(self) -> Self:
         self._session = self._session_factory()
         self._committed = False
+        self.tenants = SqlAlchemyTenantRepository(self._session)
+        self.users = SqlAlchemyUserRepository(self._session)
+        self.roles = SqlAlchemyRoleRepository(self._session)
+        self.user_roles = SqlAlchemyUserRoleRepository(self._session)
+        self.employee_hierarchy = SqlAlchemyEmployeeHierarchyRepository(self._session)
+        self.refresh_tokens = SqlAlchemyRefreshTokenRepository(self._session)
+        self.password_reset_tokens = SqlAlchemyPasswordResetTokenRepository(self._session)
+        self.webauthn_credentials = SqlAlchemyWebAuthnCredentialRepository(self._session)
+        self.system_logs = SqlAlchemySystemLogRepository(self._session)
         await self._session.begin()
         if self._initial_tenant_id is not None:
             await self.set_tenant_context(
