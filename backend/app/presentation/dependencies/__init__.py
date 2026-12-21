@@ -11,6 +11,15 @@ from app.presentation.dependencies.auth import (
     require_permissions,
     require_policy,
 )
+from app.presentation.dependencies.organization import (
+    get_department_service,
+    get_emergency_contact_service,
+    get_hierarchy_service,
+    get_onboarding_service,
+    get_role_service,
+    get_system_log_service,
+    get_user_service,
+)
 
 __all__ = [
     "UtcSystemClock",
@@ -18,8 +27,15 @@ __all__ = [
     "get_audit_service",
     "get_auth_service",
     "get_current_actor",
+    "get_department_service",
+    "get_emergency_contact_service",
+    "get_hierarchy_service",
+    "get_onboarding_service",
     "get_policy",
     "get_rls_uow",
+    "get_role_service",
+    "get_system_log_service",
+    "get_user_service",
     "require_permissions",
     "require_policy",
 ]

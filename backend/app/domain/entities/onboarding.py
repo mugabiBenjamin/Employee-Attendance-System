@@ -26,6 +26,7 @@ class EmployeeInvitation:
     supervisor_id: int | None = None
     shift_pattern_id: int | None = None
     employee_type: EmployeeType = EmployeeType.FULL_TIME
+    job_title: str | None = None
     status: InvitationStatus = InvitationStatus.PENDING
     accepted_at: datetime | None = None
     accepted_user_id: int | None = None

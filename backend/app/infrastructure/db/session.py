@@ -16,24 +16,40 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from app.domain.ports.repositories import (
+    DepartmentRepository,
+    EmergencyContactRepository,
     EmployeeHierarchyRepository,
+    EmployeeInvitationRepository,
+    LeaveBalanceRepository,
+    LeavePolicyRepository,
     PasswordResetTokenRepository,
     RefreshTokenRepository,
     RoleRepository,
+    ShiftAssignmentRepository,
+    ShiftPatternRepository,
     SystemLogRepository,
     TenantRepository,
+    UserDepartmentRepository,
     UserRepository,
     UserRoleRepository,
     WebAuthnCredentialRepository,
 )
 from app.infrastructure.config.settings import Settings, get_settings
 from app.infrastructure.db.repositories import (
+    SqlAlchemyDepartmentRepository,
+    SqlAlchemyEmergencyContactRepository,
     SqlAlchemyEmployeeHierarchyRepository,
+    SqlAlchemyEmployeeInvitationRepository,
+    SqlAlchemyLeaveBalanceRepository,
+    SqlAlchemyLeavePolicyRepository,
     SqlAlchemyPasswordResetTokenRepository,
     SqlAlchemyRefreshTokenRepository,
     SqlAlchemyRoleRepository,
+    SqlAlchemyShiftAssignmentRepository,
+    SqlAlchemyShiftPatternRepository,
     SqlAlchemySystemLogRepository,
     SqlAlchemyTenantRepository,
+    SqlAlchemyUserDepartmentRepository,
     SqlAlchemyUserRepository,
     SqlAlchemyUserRoleRepository,
     SqlAlchemyWebAuthnCredentialRepository,
@@ -172,6 +188,14 @@ class SqlAlchemyUnitOfWork:
     password_reset_tokens: PasswordResetTokenRepository
     webauthn_credentials: WebAuthnCredentialRepository
     system_logs: SystemLogRepository
+    departments: DepartmentRepository
+    user_departments: UserDepartmentRepository
+    emergency_contacts: EmergencyContactRepository
+    invitations: EmployeeInvitationRepository
+    leave_policies: LeavePolicyRepository
+    leave_balances: LeaveBalanceRepository
+    shift_patterns: ShiftPatternRepository
+    shift_assignments: ShiftAssignmentRepository
 
     def __init__(
         self,
@@ -204,6 +228,14 @@ class SqlAlchemyUnitOfWork:
         self.password_reset_tokens = SqlAlchemyPasswordResetTokenRepository(self._session)
         self.webauthn_credentials = SqlAlchemyWebAuthnCredentialRepository(self._session)
         self.system_logs = SqlAlchemySystemLogRepository(self._session)
+        self.departments = SqlAlchemyDepartmentRepository(self._session)
+        self.user_departments = SqlAlchemyUserDepartmentRepository(self._session)
+        self.emergency_contacts = SqlAlchemyEmergencyContactRepository(self._session)
+        self.invitations = SqlAlchemyEmployeeInvitationRepository(self._session)
+        self.leave_policies = SqlAlchemyLeavePolicyRepository(self._session)
+        self.leave_balances = SqlAlchemyLeaveBalanceRepository(self._session)
+        self.shift_patterns = SqlAlchemyShiftPatternRepository(self._session)
+        self.shift_assignments = SqlAlchemyShiftAssignmentRepository(self._session)
         await self._session.begin()
         if self._initial_tenant_id is not None:
             await self.set_tenant_context(
