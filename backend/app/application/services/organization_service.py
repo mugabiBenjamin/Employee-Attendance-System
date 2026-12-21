@@ -5,6 +5,9 @@ from __future__ import annotations
 from collections import deque
 from collections.abc import Callable
 from datetime import datetime
+from decimal import Decimal
+from typing import Any
+from uuid import UUID
 
 from app.application.dto.organization import (
     _UNSET,
@@ -33,6 +36,12 @@ from app.application.dto.organization import (
     UserPermissionsDTO,
     UserRoleDTO,
 )
+from app.application.services._cache_helpers import (
+    DEFAULT_READ_CACHE_TTL_SECONDS,
+    invalidate_cache_prefix,
+    read_cached_json,
+    write_cached_dtos,
+)
 from app.application.services.audit_service import AuditService
 from app.domain.entities import (
     Department,
@@ -60,6 +69,7 @@ from app.domain.policies import (
     PolicyResource,
 )
 from app.domain.ports import (
+    CachePort,
     ClockPort,
     OrganizationUnitOfWork,
     PasswordHasherPort,
@@ -510,11 +520,15 @@ class RoleService:
         clock: ClockPort,
         audit_service: AuditService,
         policy: CentralAuthorizationPolicy | None = None,
+        cache: CachePort | None = None,
+        cache_ttl_seconds: int = DEFAULT_READ_CACHE_TTL_SECONDS,
     ) -> None:
         self._uow_factory = uow_factory
         self._clock = clock
         self._audit = audit_service
         self._policy = policy or CentralAuthorizationPolicy()
+        self._cache = cache
+        self._cache_ttl = cache_ttl_seconds
 
     async def create_role(
         self,
@@ -555,6 +569,7 @@ class RoleService:
                 audit_context=audit_context,
             )
             await uow.commit()
+            await invalidate_cache_prefix(self._cache, f"t:{actor.tenant_id}:roles:")
             return self._to_role_dto(role)
 
     async def get_role(self, actor: ActorContext, role_id: int) -> RoleDTO:
@@ -572,10 +587,17 @@ class RoleService:
         self._policy.authorize(
             actor, PolicyAction.LIST, PolicyResource.ROLE, target_tenant_id=actor.tenant_id
         )
+        cache_key = f"t:{actor.tenant_id}:roles:list"
+        cached = await read_cached_json(self._cache, cache_key)
+        if cached is not None:
+            return [self._role_dto_from_dict(item) for item in cached]
+
         async with self._uow_factory() as uow:
             await uow.set_tenant_context(actor.tenant_id, user_id=actor.user_id)
             roles = await uow.roles.list_active(actor.tenant_id)
-            return [self._to_role_dto(r) for r in roles]
+            result = [self._to_role_dto(r) for r in roles]
+        await write_cached_dtos(self._cache, cache_key, result, ttl_seconds=self._cache_ttl)
+        return result
 
     async def update_role(
         self,
@@ -614,6 +636,7 @@ class RoleService:
                 audit_context=audit_context,
             )
             await uow.commit()
+            await invalidate_cache_prefix(self._cache, f"t:{actor.tenant_id}:roles:")
             return self._to_role_dto(saved)
 
     async def delete_role(
@@ -658,6 +681,7 @@ class RoleService:
                 audit_context=audit_context,
             )
             await uow.commit()
+            await invalidate_cache_prefix(self._cache, f"t:{actor.tenant_id}:roles:")
 
     async def assign_user_role(
         self,
@@ -811,6 +835,19 @@ class RoleService:
             await uow.commit()
 
     @staticmethod
+    def _role_dto_from_dict(raw: dict[str, Any]) -> RoleDTO:
+        return RoleDTO(
+            role_id=int(raw["role_id"]),
+            tenant_id=UUID(raw["tenant_id"]),
+            role_name=RoleName(raw["role_name"]),
+            description=raw["description"],
+            permissions=dict(raw["permissions"]),
+            is_active=bool(raw["is_active"]),
+            created_at=datetime.fromisoformat(raw["created_at"]) if raw["created_at"] else None,
+            updated_at=datetime.fromisoformat(raw["updated_at"]) if raw["updated_at"] else None,
+        )
+
+    @staticmethod
     def _to_role_dto(r: Role) -> RoleDTO:
         assert r.role_id is not None
         return RoleDTO(
@@ -853,11 +890,15 @@ class DepartmentService:
         clock: ClockPort,
         audit_service: AuditService,
         policy: CentralAuthorizationPolicy | None = None,
+        cache: CachePort | None = None,
+        cache_ttl_seconds: int = DEFAULT_READ_CACHE_TTL_SECONDS,
     ) -> None:
         self._uow_factory = uow_factory
         self._clock = clock
         self._audit = audit_service
         self._policy = policy or CentralAuthorizationPolicy()
+        self._cache = cache
+        self._cache_ttl = cache_ttl_seconds
 
     async def create_department(
         self,
@@ -908,6 +949,7 @@ class DepartmentService:
                 audit_context=audit_context,
             )
             await uow.commit()
+            await invalidate_cache_prefix(self._cache, f"t:{actor.tenant_id}:departments:")
             return self._to_dept_dto(dept)
 
     async def get_department(self, actor: ActorContext, department_id: int) -> DepartmentDTO:
@@ -937,10 +979,17 @@ class DepartmentService:
             PolicyResource.DEPARTMENT,
             target_tenant_id=actor.tenant_id,
         )
+        cache_key = f"t:{actor.tenant_id}:departments:list:{limit}:{offset}"
+        cached = await read_cached_json(self._cache, cache_key)
+        if cached is not None:
+            return [self._dept_dto_from_dict(item) for item in cached]
+
         async with self._uow_factory() as uow:
             await uow.set_tenant_context(actor.tenant_id, user_id=actor.user_id)
             depts = await uow.departments.list_active(actor.tenant_id, limit=limit, offset=offset)
-            return [self._to_dept_dto(d) for d in depts]
+            result = [self._to_dept_dto(d) for d in depts]
+        await write_cached_dtos(self._cache, cache_key, result, ttl_seconds=self._cache_ttl)
+        return result
 
     async def update_department(
         self,
@@ -999,6 +1048,7 @@ class DepartmentService:
                 audit_context=audit_context,
             )
             await uow.commit()
+            await invalidate_cache_prefix(self._cache, f"t:{actor.tenant_id}:departments:")
             return self._to_dept_dto(saved)
 
     async def delete_department(
@@ -1048,6 +1098,7 @@ class DepartmentService:
                 audit_context=audit_context,
             )
             await uow.commit()
+            await invalidate_cache_prefix(self._cache, f"t:{actor.tenant_id}:departments:")
 
     async def assign_user_department(
         self,
@@ -1230,6 +1281,21 @@ class DepartmentService:
                 audit_context=audit_context,
             )
             await uow.commit()
+
+    @staticmethod
+    def _dept_dto_from_dict(raw: dict[str, Any]) -> DepartmentDTO:
+        return DepartmentDTO(
+            department_id=int(raw["department_id"]),
+            tenant_id=UUID(raw["tenant_id"]),
+            department_name=str(raw["department_name"]),
+            description=raw["description"],
+            supervisor_id=raw["supervisor_id"],
+            budget=Decimal(raw["budget"]) if raw["budget"] is not None else None,
+            location=raw["location"],
+            is_active=bool(raw["is_active"]),
+            created_at=datetime.fromisoformat(raw["created_at"]) if raw["created_at"] else None,
+            updated_at=datetime.fromisoformat(raw["updated_at"]) if raw["updated_at"] else None,
+        )
 
     @staticmethod
     def _to_dept_dto(d: Department) -> DepartmentDTO:

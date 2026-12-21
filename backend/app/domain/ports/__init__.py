@@ -35,6 +35,7 @@ from app.domain.ports.runtime import (
     IdempotencyRecord,
     IdempotencyStorePort,
     JobQueuePort,
+    PdfRendererPort,
 )
 from app.domain.ports.security import (
     ChallengeStorePort,
@@ -81,6 +82,7 @@ __all__ = [
     "PasskeyProviderPort",
     "PasswordHasherPort",
     "PasswordResetTokenRepository",
+    "PdfRendererPort",
     "RefreshTokenRepository",
     "RoleRepository",
     "ShiftAssignmentRepository",

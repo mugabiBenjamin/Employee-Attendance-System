@@ -17,12 +17,19 @@ from app.application.services.organization_service import (
     UserService,
 )
 from app.domain.policies import CentralAuthorizationPolicy
-from app.domain.ports import ClockPort, MailerPort, PasswordHasherPort, TokenProviderPort
+from app.domain.ports import (
+    CachePort,
+    ClockPort,
+    MailerPort,
+    PasswordHasherPort,
+    TokenProviderPort,
+)
 from app.infrastructure.config.settings import Settings
 from app.infrastructure.db.session import DatabaseManager, SqlAlchemyUnitOfWork
 from app.presentation.dependencies.auth import (
     get_app_settings,
     get_audit_service,
+    get_cache_service,
     get_clock,
     get_db_manager,
     get_mailer,
@@ -82,12 +89,14 @@ def get_role_service(
     clock: ClockPort = Depends(get_clock),
     audit_service: AuditService = Depends(get_audit_service),
     policy: CentralAuthorizationPolicy = Depends(get_policy),
+    cache: CachePort | None = Depends(get_cache_service),
 ) -> RoleService:
     return RoleService(
         uow_factory=_make_uow_factory(db_mgr),
         clock=clock,
         audit_service=audit_service,
         policy=policy,
+        cache=cache,
     )
 
 
@@ -96,12 +105,14 @@ def get_department_service(
     clock: ClockPort = Depends(get_clock),
     audit_service: AuditService = Depends(get_audit_service),
     policy: CentralAuthorizationPolicy = Depends(get_policy),
+    cache: CachePort | None = Depends(get_cache_service),
 ) -> DepartmentService:
     return DepartmentService(
         uow_factory=_make_uow_factory(db_mgr),
         clock=clock,
         audit_service=audit_service,
         policy=policy,
+        cache=cache,
     )
 
 

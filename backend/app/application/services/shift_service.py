@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import datetime, time
+from decimal import Decimal
+from typing import Any
+from uuid import UUID
 
 from app.application.dto.workforce import (
     _UNSET,
@@ -13,9 +17,15 @@ from app.application.dto.workforce import (
     UpdateShiftAssignmentCommand,
     UpdateShiftPatternCommand,
 )
+from app.application.services._cache_helpers import (
+    DEFAULT_READ_CACHE_TTL_SECONDS,
+    invalidate_cache_prefix,
+    read_cached_json,
+    write_cached_dtos,
+)
 from app.application.services.audit_service import AuditService
 from app.domain.entities import ShiftAssignment, ShiftPattern
-from app.domain.enums import SystemAction
+from app.domain.enums import ShiftType, SystemAction
 from app.domain.exceptions import (
     AuthorizationError,
     BusinessRuleViolationError,
@@ -30,7 +40,7 @@ from app.domain.policies import (
     PolicyAction,
     PolicyResource,
 )
-from app.domain.ports import ClockPort, WorkforceUnitOfWork
+from app.domain.ports import CachePort, ClockPort, WorkforceUnitOfWork
 from app.domain.value_objects import AuditContext, ShiftWindow
 
 
@@ -45,12 +55,16 @@ class ShiftService:
         audit_service: AuditService,
         policy: CentralAuthorizationPolicy | None = None,
         require_active_shift_assignment: bool = False,
+        cache: CachePort | None = None,
+        cache_ttl_seconds: int = DEFAULT_READ_CACHE_TTL_SECONDS,
     ) -> None:
         self._uow_factory = uow_factory
         self._clock = clock
         self._audit = audit_service
         self._policy = policy or CentralAuthorizationPolicy()
         self._require_active_shift_assignment = require_active_shift_assignment
+        self._cache = cache
+        self._cache_ttl = cache_ttl_seconds
 
     # ------------------------------------------------------------------
     # Shift Patterns
@@ -105,6 +119,7 @@ class ShiftService:
                 audit_context=audit_context,
             )
             await uow.commit()
+            await invalidate_cache_prefix(self._cache, f"t:{actor.tenant_id}:shift_patterns:")
             return self._to_pattern_dto(pattern)
 
     async def get_pattern(self, actor: ActorContext, pattern_id: int) -> ShiftPatternDTO:
@@ -134,10 +149,17 @@ class ShiftService:
             PolicyResource.SHIFT_PATTERN,
             target_tenant_id=actor.tenant_id,
         )
+        cache_key = f"t:{actor.tenant_id}:shift_patterns:list:{limit}:{offset}"
+        cached = await read_cached_json(self._cache, cache_key)
+        if cached is not None:
+            return [self._pattern_dto_from_dict(item) for item in cached]
+
         async with self._uow_factory() as uow:
             await uow.set_tenant_context(actor.tenant_id, user_id=actor.user_id)
             rows = await uow.shift_patterns.list_active(actor.tenant_id, limit=limit, offset=offset)
-            return [self._to_pattern_dto(r) for r in rows]
+            result = [self._to_pattern_dto(r) for r in rows]
+        await write_cached_dtos(self._cache, cache_key, result, ttl_seconds=self._cache_ttl)
+        return result
 
     async def update_pattern(
         self,
@@ -209,6 +231,7 @@ class ShiftService:
                 audit_context=audit_context,
             )
             await uow.commit()
+            await invalidate_cache_prefix(self._cache, f"t:{actor.tenant_id}:shift_patterns:")
             return self._to_pattern_dto(saved)
 
     async def delete_pattern(
@@ -256,6 +279,7 @@ class ShiftService:
                 audit_context=audit_context,
             )
             await uow.commit()
+            await invalidate_cache_prefix(self._cache, f"t:{actor.tenant_id}:shift_patterns:")
 
     # ------------------------------------------------------------------
     # Shift Assignments
@@ -507,6 +531,23 @@ class ShiftService:
                 audit_context=audit_context,
             )
             await uow.commit()
+
+    @staticmethod
+    def _pattern_dto_from_dict(raw: dict[str, Any]) -> ShiftPatternDTO:
+        return ShiftPatternDTO(
+            pattern_id=int(raw["pattern_id"]),
+            tenant_id=UUID(raw["tenant_id"]),
+            pattern_name=str(raw["pattern_name"]),
+            shift_type=ShiftType(raw["shift_type"]),
+            start_time=time.fromisoformat(raw["start_time"]),
+            end_time=time.fromisoformat(raw["end_time"]),
+            break_duration=int(raw["break_duration"]),
+            is_overnight=bool(raw["is_overnight"]),
+            expected_hours=Decimal(raw["expected_hours"]),
+            is_active=bool(raw["is_active"]),
+            created_at=datetime.fromisoformat(raw["created_at"]) if raw["created_at"] else None,
+            updated_at=datetime.fromisoformat(raw["updated_at"]) if raw["updated_at"] else None,
+        )
 
     @staticmethod
     def _to_pattern_dto(p: ShiftPattern) -> ShiftPatternDTO:
