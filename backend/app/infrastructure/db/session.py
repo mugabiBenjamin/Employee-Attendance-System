@@ -16,12 +16,18 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from app.domain.ports.repositories import (
+    AttendanceRecordRepository,
+    AttendanceSummaryRepository,
     DepartmentRepository,
     EmergencyContactRepository,
     EmployeeHierarchyRepository,
     EmployeeInvitationRepository,
+    HolidayRepository,
+    LeaveApprovalWorkflowRepository,
     LeaveBalanceRepository,
     LeavePolicyRepository,
+    LeaveRequestRepository,
+    OvertimeRecordRepository,
     PasswordResetTokenRepository,
     RefreshTokenRepository,
     RoleRepository,
@@ -29,6 +35,7 @@ from app.domain.ports.repositories import (
     ShiftPatternRepository,
     SystemLogRepository,
     TenantRepository,
+    TimeCorrectionRepository,
     UserDepartmentRepository,
     UserRepository,
     UserRoleRepository,
@@ -36,12 +43,18 @@ from app.domain.ports.repositories import (
 )
 from app.infrastructure.config.settings import Settings, get_settings
 from app.infrastructure.db.repositories import (
+    SqlAlchemyAttendanceRecordRepository,
+    SqlAlchemyAttendanceSummaryRepository,
     SqlAlchemyDepartmentRepository,
     SqlAlchemyEmergencyContactRepository,
     SqlAlchemyEmployeeHierarchyRepository,
     SqlAlchemyEmployeeInvitationRepository,
+    SqlAlchemyHolidayRepository,
+    SqlAlchemyLeaveApprovalWorkflowRepository,
     SqlAlchemyLeaveBalanceRepository,
     SqlAlchemyLeavePolicyRepository,
+    SqlAlchemyLeaveRequestRepository,
+    SqlAlchemyOvertimeRecordRepository,
     SqlAlchemyPasswordResetTokenRepository,
     SqlAlchemyRefreshTokenRepository,
     SqlAlchemyRoleRepository,
@@ -49,6 +62,7 @@ from app.infrastructure.db.repositories import (
     SqlAlchemyShiftPatternRepository,
     SqlAlchemySystemLogRepository,
     SqlAlchemyTenantRepository,
+    SqlAlchemyTimeCorrectionRepository,
     SqlAlchemyUserDepartmentRepository,
     SqlAlchemyUserRepository,
     SqlAlchemyUserRoleRepository,
@@ -196,6 +210,13 @@ class SqlAlchemyUnitOfWork:
     leave_balances: LeaveBalanceRepository
     shift_patterns: ShiftPatternRepository
     shift_assignments: ShiftAssignmentRepository
+    holidays: HolidayRepository
+    attendance_records: AttendanceRecordRepository
+    attendance_summaries: AttendanceSummaryRepository
+    time_corrections: TimeCorrectionRepository
+    overtime_records: OvertimeRecordRepository
+    leave_requests: LeaveRequestRepository
+    leave_approval_workflows: LeaveApprovalWorkflowRepository
 
     def __init__(
         self,
@@ -236,6 +257,13 @@ class SqlAlchemyUnitOfWork:
         self.leave_balances = SqlAlchemyLeaveBalanceRepository(self._session)
         self.shift_patterns = SqlAlchemyShiftPatternRepository(self._session)
         self.shift_assignments = SqlAlchemyShiftAssignmentRepository(self._session)
+        self.holidays = SqlAlchemyHolidayRepository(self._session)
+        self.attendance_records = SqlAlchemyAttendanceRecordRepository(self._session)
+        self.attendance_summaries = SqlAlchemyAttendanceSummaryRepository(self._session)
+        self.time_corrections = SqlAlchemyTimeCorrectionRepository(self._session)
+        self.overtime_records = SqlAlchemyOvertimeRecordRepository(self._session)
+        self.leave_requests = SqlAlchemyLeaveRequestRepository(self._session)
+        self.leave_approval_workflows = SqlAlchemyLeaveApprovalWorkflowRepository(self._session)
         await self._session.begin()
         if self._initial_tenant_id is not None:
             await self.set_tenant_context(

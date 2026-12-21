@@ -671,6 +671,49 @@ class SqlAlchemyLeavePolicyRepository:
         return _to_leave_policy(model)
 
 
+    async def update_with_version(
+        self,
+        policy: LeavePolicy,
+        expected_version: int,
+    ) -> LeavePolicy:
+        if policy.policy_id is None:
+            raise NotFoundError(resource="LeavePolicy", identifier=None)
+        stmt = (
+            update(LeavePolicyModel)
+            .where(
+                LeavePolicyModel.tenant_id == policy.tenant_id,
+                LeavePolicyModel.policy_id == policy.policy_id,
+                LeavePolicyModel.version == expected_version,
+            )
+            .values(
+                annual_allocation=policy.annual_allocation,
+                carry_forward_limit=policy.carry_forward_limit,
+                max_consecutive_days=policy.max_consecutive_days,
+                requires_approval=policy.requires_approval,
+                approval_levels=policy.approval_levels,
+                accrual_rate=policy.accrual_rate,
+                effective_from=policy.effective_from,
+                effective_to=policy.effective_to,
+                version=expected_version + 1,
+                is_active=policy.is_active,
+                deleted_at=policy.deleted_at,
+            )
+        )
+        result = await self._session.execute(stmt)
+        if int(getattr(result, "rowcount", 0) or 0) == 0:
+            current = await self.get_by_id(policy.tenant_id, policy.policy_id)
+            if current is None:
+                raise NotFoundError(resource="LeavePolicy", identifier=policy.policy_id)
+            raise OptimisticLockError(
+                expected_version=expected_version,
+                actual_version=current.version,
+            )
+        await self._session.flush()
+        updated = await self.get_by_id(policy.tenant_id, policy.policy_id)
+        assert updated is not None
+        return updated
+
+
 class SqlAlchemyLeaveBalanceRepository:
     """Async SQLAlchemy implementation of ``LeaveBalanceRepository`` with optimistic locking."""
 
@@ -797,6 +840,15 @@ class SqlAlchemyShiftPatternRepository:
         row = (await self._session.execute(stmt)).scalar_one_or_none()
         return _to_shift_pattern(row) if row is not None else None
 
+    async def get_by_name(self, tenant_id: UUID, pattern_name: str) -> ShiftPattern | None:
+        stmt = select(ShiftPatternModel).where(
+            ShiftPatternModel.tenant_id == tenant_id,
+            ShiftPatternModel.pattern_name == pattern_name.strip(),
+            ShiftPatternModel.deleted_at.is_(None),
+        )
+        row = (await self._session.execute(stmt)).scalar_one_or_none()
+        return _to_shift_pattern(row) if row is not None else None
+
     async def list_active(
         self,
         tenant_id: UUID,
@@ -908,6 +960,53 @@ class SqlAlchemyShiftAssignmentRepository:
                 ShiftAssignmentModel.deleted_at.is_(None),
             )
             .order_by(ShiftAssignmentModel.effective_from.desc())
+        )
+        rows = (await self._session.execute(stmt)).scalars().all()
+        return [_to_shift_assignment(r) for r in rows]
+
+    async def list_for_pattern(
+        self, tenant_id: UUID, pattern_id: int
+    ) -> Sequence[ShiftAssignment]:
+        stmt = (
+            select(ShiftAssignmentModel)
+            .where(
+                ShiftAssignmentModel.tenant_id == tenant_id,
+                ShiftAssignmentModel.pattern_id == pattern_id,
+                ShiftAssignmentModel.is_active.is_(True),
+                ShiftAssignmentModel.deleted_at.is_(None),
+            )
+            .order_by(ShiftAssignmentModel.effective_from.desc())
+        )
+        rows = (await self._session.execute(stmt)).scalars().all()
+        return [_to_shift_assignment(r) for r in rows]
+
+    async def list_active(
+        self,
+        tenant_id: UUID,
+        *,
+        user_id: int | None = None,
+        pattern_id: int | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> Sequence[ShiftAssignment]:
+        conditions = [
+            ShiftAssignmentModel.tenant_id == tenant_id,
+            ShiftAssignmentModel.is_active.is_(True),
+            ShiftAssignmentModel.deleted_at.is_(None),
+        ]
+        if user_id is not None:
+            conditions.append(ShiftAssignmentModel.user_id == user_id)
+        if pattern_id is not None:
+            conditions.append(ShiftAssignmentModel.pattern_id == pattern_id)
+        stmt = (
+            select(ShiftAssignmentModel)
+            .where(and_(*conditions))
+            .order_by(
+                ShiftAssignmentModel.effective_from.desc(),
+                ShiftAssignmentModel.assignment_id.desc(),
+            )
+            .limit(limit)
+            .offset(offset)
         )
         rows = (await self._session.execute(stmt)).scalars().all()
         return [_to_shift_assignment(r) for r in rows]
