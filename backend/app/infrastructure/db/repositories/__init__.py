@@ -21,14 +21,29 @@ from app.infrastructure.db.repositories.organization_repositories import (
     SqlAlchemyShiftPatternRepository,
     SqlAlchemyUserDepartmentRepository,
 )
+from app.infrastructure.db.repositories.workforce_repositories import (
+    SqlAlchemyAttendanceRecordRepository,
+    SqlAlchemyAttendanceSummaryRepository,
+    SqlAlchemyHolidayRepository,
+    SqlAlchemyLeaveApprovalWorkflowRepository,
+    SqlAlchemyLeaveRequestRepository,
+    SqlAlchemyOvertimeRecordRepository,
+    SqlAlchemyTimeCorrectionRepository,
+)
 
 __all__ = [
+    "SqlAlchemyAttendanceRecordRepository",
+    "SqlAlchemyAttendanceSummaryRepository",
     "SqlAlchemyDepartmentRepository",
     "SqlAlchemyEmergencyContactRepository",
     "SqlAlchemyEmployeeHierarchyRepository",
     "SqlAlchemyEmployeeInvitationRepository",
+    "SqlAlchemyHolidayRepository",
+    "SqlAlchemyLeaveApprovalWorkflowRepository",
     "SqlAlchemyLeaveBalanceRepository",
     "SqlAlchemyLeavePolicyRepository",
+    "SqlAlchemyLeaveRequestRepository",
+    "SqlAlchemyOvertimeRecordRepository",
     "SqlAlchemyPasswordResetTokenRepository",
     "SqlAlchemyRefreshTokenRepository",
     "SqlAlchemyRoleRepository",
@@ -36,6 +51,7 @@ __all__ = [
     "SqlAlchemyShiftPatternRepository",
     "SqlAlchemySystemLogRepository",
     "SqlAlchemyTenantRepository",
+    "SqlAlchemyTimeCorrectionRepository",
     "SqlAlchemyUserDepartmentRepository",
     "SqlAlchemyUserRepository",
     "SqlAlchemyUserRoleRepository",

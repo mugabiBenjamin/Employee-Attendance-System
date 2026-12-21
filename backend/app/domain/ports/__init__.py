@@ -51,6 +51,7 @@ from app.domain.ports.unit_of_work import (
     AuthUnitOfWork,
     OrganizationUnitOfWork,
     UnitOfWork,
+    WorkforceUnitOfWork,
 )
 
 __all__ = [
@@ -98,4 +99,5 @@ __all__ = [
     "WebAuthnRegistrationOptions",
     "WebAuthnVerifiedAuthentication",
     "WebAuthnVerifiedRegistration",
+    "WorkforceUnitOfWork",
 ]

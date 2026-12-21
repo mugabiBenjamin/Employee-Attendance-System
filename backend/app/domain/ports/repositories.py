@@ -189,6 +189,7 @@ class ShiftPatternRepository(Protocol):
     """Persistence contract for :class:`ShiftPattern` templates."""
 
     async def get_by_id(self, tenant_id: UUID, pattern_id: int) -> ShiftPattern | None: ...
+    async def get_by_name(self, tenant_id: UUID, pattern_name: str) -> ShiftPattern | None: ...
     async def list_active(
         self, tenant_id: UUID, *, limit: int = 100, offset: int = 0
     ) -> Sequence[ShiftPattern]: ...
@@ -208,6 +209,18 @@ class ShiftAssignmentRepository(Protocol):
         target_date: date,
     ) -> ShiftAssignment | None: ...
     async def list_for_user(self, tenant_id: UUID, user_id: int) -> Sequence[ShiftAssignment]: ...
+    async def list_for_pattern(
+        self, tenant_id: UUID, pattern_id: int
+    ) -> Sequence[ShiftAssignment]: ...
+    async def list_active(
+        self,
+        tenant_id: UUID,
+        *,
+        user_id: int | None = None,
+        pattern_id: int | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> Sequence[ShiftAssignment]: ...
     async def create(self, assignment: ShiftAssignment) -> ShiftAssignment: ...
     async def update(self, assignment: ShiftAssignment) -> ShiftAssignment: ...
 
@@ -217,6 +230,15 @@ class HolidayRepository(Protocol):
     """Persistence contract for :class:`Holiday` calendar entries."""
 
     async def get_by_id(self, tenant_id: UUID, holiday_id: int) -> Holiday | None: ...
+    async def list_active(
+        self,
+        tenant_id: UUID,
+        *,
+        year: int | None = None,
+        department_id: int | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> Sequence[Holiday]: ...
     async def list_in_range(
         self,
         tenant_id: UUID,
@@ -248,6 +270,16 @@ class AttendanceRecordRepository(Protocol):
         start_date: date | None = None,
         end_date: date | None = None,
         limit: int = 50,
+        offset: int = 0,
+    ) -> Sequence[AttendanceRecord]: ...
+    async def list_records(
+        self,
+        tenant_id: UUID,
+        *,
+        user_ids: Sequence[int] | None = None,
+        start_date: date | None = None,
+        end_date: date | None = None,
+        limit: int = 100,
         offset: int = 0,
     ) -> Sequence[AttendanceRecord]: ...
     async def create(self, record: AttendanceRecord) -> AttendanceRecord: ...
@@ -285,6 +317,15 @@ class TimeCorrectionRepository(Protocol):
         limit: int = 50,
         offset: int = 0,
     ) -> Sequence[TimeCorrection]: ...
+    async def list_corrections(
+        self,
+        tenant_id: UUID,
+        *,
+        user_ids: Sequence[int] | None = None,
+        status: CorrectionStatus | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> Sequence[TimeCorrection]: ...
     async def create(self, correction: TimeCorrection) -> TimeCorrection: ...
     async def update(self, correction: TimeCorrection) -> TimeCorrection: ...
 
@@ -302,6 +343,18 @@ class OvertimeRecordRepository(Protocol):
         status: OvertimeStatus | None = None,
         limit: int = 50,
         offset: int = 0,
+    ) -> Sequence[OvertimeRecord]: ...
+    async def list_records(
+        self,
+        tenant_id: UUID,
+        *,
+        user_ids: Sequence[int] | None = None,
+        status: OvertimeStatus | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> Sequence[OvertimeRecord]: ...
+    async def list_for_attendance(
+        self, tenant_id: UUID, attendance_id: int
     ) -> Sequence[OvertimeRecord]: ...
     async def create(self, record: OvertimeRecord) -> OvertimeRecord: ...
     async def update(self, record: OvertimeRecord) -> OvertimeRecord: ...
@@ -322,6 +375,9 @@ class LeavePolicyRepository(Protocol):
     async def list_active(self, tenant_id: UUID) -> Sequence[LeavePolicy]: ...
     async def create(self, policy: LeavePolicy) -> LeavePolicy: ...
     async def update(self, policy: LeavePolicy) -> LeavePolicy: ...
+    async def update_with_version(
+        self, policy: LeavePolicy, expected_version: int
+    ) -> LeavePolicy: ...
 
 
 @runtime_checkable
@@ -361,6 +417,15 @@ class LeaveRequestRepository(Protocol):
         *,
         status: LeaveRequestStatus | None = None,
         limit: int = 50,
+        offset: int = 0,
+    ) -> Sequence[LeaveRequest]: ...
+    async def list_requests(
+        self,
+        tenant_id: UUID,
+        *,
+        user_ids: Sequence[int] | None = None,
+        status: LeaveRequestStatus | None = None,
+        limit: int = 100,
         offset: int = 0,
     ) -> Sequence[LeaveRequest]: ...
     async def has_overlapping_request(

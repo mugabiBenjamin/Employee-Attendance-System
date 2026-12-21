@@ -7,12 +7,18 @@ from typing import Protocol, Self, runtime_checkable
 from uuid import UUID
 
 from app.domain.ports.repositories import (
+    AttendanceRecordRepository,
+    AttendanceSummaryRepository,
     DepartmentRepository,
     EmergencyContactRepository,
     EmployeeHierarchyRepository,
     EmployeeInvitationRepository,
+    HolidayRepository,
+    LeaveApprovalWorkflowRepository,
     LeaveBalanceRepository,
     LeavePolicyRepository,
+    LeaveRequestRepository,
+    OvertimeRecordRepository,
     PasswordResetTokenRepository,
     RefreshTokenRepository,
     RoleRepository,
@@ -20,6 +26,7 @@ from app.domain.ports.repositories import (
     ShiftPatternRepository,
     SystemLogRepository,
     TenantRepository,
+    TimeCorrectionRepository,
     UserDepartmentRepository,
     UserRepository,
     UserRoleRepository,
@@ -89,3 +96,16 @@ class OrganizationUnitOfWork(AuthUnitOfWork, Protocol):
     leave_balances: LeaveBalanceRepository
     shift_patterns: ShiftPatternRepository
     shift_assignments: ShiftAssignmentRepository
+
+
+@runtime_checkable
+class WorkforceUnitOfWork(OrganizationUnitOfWork, Protocol):
+    """Full Unit of Work exposing shifts, holidays, attendance, corrections, overtime, and leave."""
+
+    holidays: HolidayRepository
+    attendance_records: AttendanceRecordRepository
+    attendance_summaries: AttendanceSummaryRepository
+    time_corrections: TimeCorrectionRepository
+    overtime_records: OvertimeRecordRepository
+    leave_requests: LeaveRequestRepository
+    leave_approval_workflows: LeaveApprovalWorkflowRepository
