@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
+from typing import Any
+from uuid import UUID
 
 from app.application.dto.workforce import (
     _UNSET,
@@ -21,6 +23,12 @@ from app.application.dto.workforce import (
     UpdateLeaveRequestCommand,
     UpdateWorkflowStepCommand,
     WorkflowDecisionCommand,
+)
+from app.application.services._cache_helpers import (
+    DEFAULT_READ_CACHE_TTL_SECONDS,
+    invalidate_cache_prefix,
+    read_cached_json,
+    write_cached_dtos,
 )
 from app.application.services.audit_service import AuditService
 from app.domain.entities import (
@@ -50,7 +58,7 @@ from app.domain.policies import (
     PolicyAction,
     PolicyResource,
 )
-from app.domain.ports import ClockPort, WorkforceUnitOfWork
+from app.domain.ports import CachePort, ClockPort, WorkforceUnitOfWork
 from app.domain.value_objects import AuditContext, DateRange
 
 
@@ -65,12 +73,16 @@ class LeaveService:
         audit_service: AuditService,
         policy: CentralAuthorizationPolicy | None = None,
         check_holidays_on_leave: bool = True,
+        cache: CachePort | None = None,
+        cache_ttl_seconds: int = DEFAULT_READ_CACHE_TTL_SECONDS,
     ) -> None:
         self._uow_factory = uow_factory
         self._clock = clock
         self._audit = audit_service
         self._policy = policy or CentralAuthorizationPolicy()
         self._check_holidays = check_holidays_on_leave
+        self._cache = cache
+        self._cache_ttl = cache_ttl_seconds
 
     # ==================================================================
     # 1. Leave Policies (with automatic balance provisioning)
@@ -142,6 +154,7 @@ class LeaveService:
                 audit_context=audit_context,
             )
             await uow.commit()
+            await invalidate_cache_prefix(self._cache, f"t:{actor.tenant_id}:leave_policies:")
             return self._to_policy_dto(policy)
 
     async def get_policy(self, actor: ActorContext, policy_id: int) -> LeavePolicyDTO:
@@ -165,10 +178,17 @@ class LeaveService:
             PolicyResource.LEAVE_POLICY,
             target_tenant_id=actor.tenant_id,
         )
+        cache_key = f"t:{actor.tenant_id}:leave_policies:list"
+        cached = await read_cached_json(self._cache, cache_key)
+        if cached is not None:
+            return [self._policy_dto_from_dict(item) for item in cached]
+
         async with self._uow_factory() as uow:
             await uow.set_tenant_context(actor.tenant_id, user_id=actor.user_id)
             rows = await uow.leave_policies.list_active(actor.tenant_id)
-            return [self._to_policy_dto(r) for r in rows if r.is_active]
+            result = [self._to_policy_dto(r) for r in rows if r.is_active]
+        await write_cached_dtos(self._cache, cache_key, result, ttl_seconds=self._cache_ttl)
+        return result
 
     async def update_policy(
         self,
@@ -243,6 +263,7 @@ class LeaveService:
                 audit_context=audit_context,
             )
             await uow.commit()
+            await invalidate_cache_prefix(self._cache, f"t:{actor.tenant_id}:leave_policies:")
             return self._to_policy_dto(saved)
 
     async def delete_policy(
@@ -279,6 +300,7 @@ class LeaveService:
                 audit_context=audit_context,
             )
             await uow.commit()
+            await invalidate_cache_prefix(self._cache, f"t:{actor.tenant_id}:leave_policies:")
 
     # ==================================================================
     # 2. Leave Balances (with live pending_days & optimistic locking)
@@ -1129,6 +1151,27 @@ class LeaveService:
         prev_version = bal.version
         bal.deduct(Decimal(req.days_requested), expected_version=prev_version, now=now)
         await uow.leave_balances.update_with_version(bal, prev_version)
+
+    @staticmethod
+    def _policy_dto_from_dict(raw: dict[str, Any]) -> LeavePolicyDTO:
+        return LeavePolicyDTO(
+            policy_id=int(raw["policy_id"]),
+            tenant_id=UUID(raw["tenant_id"]),
+            employee_type=EmployeeType(raw["employee_type"]),
+            leave_type=LeaveType(raw["leave_type"]),
+            annual_allocation=int(raw["annual_allocation"]),
+            carry_forward_limit=int(raw["carry_forward_limit"]),
+            max_consecutive_days=raw["max_consecutive_days"],
+            requires_approval=bool(raw["requires_approval"]),
+            approval_levels=int(raw["approval_levels"]),
+            accrual_rate=Decimal(raw["accrual_rate"]),
+            effective_from=date.fromisoformat(raw["effective_from"]),
+            effective_to=(date.fromisoformat(raw["effective_to"]) if raw["effective_to"] else None),
+            version=int(raw["version"]),
+            is_active=bool(raw["is_active"]),
+            created_at=datetime.fromisoformat(raw["created_at"]) if raw["created_at"] else None,
+            updated_at=datetime.fromisoformat(raw["updated_at"]) if raw["updated_at"] else None,
+        )
 
     @staticmethod
     def _to_policy_dto(p: LeavePolicy) -> LeavePolicyDTO:

@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Request, status
+from fastapi import APIRouter, Request, Response, status
 from fastapi.responses import JSONResponse
 
 from app.infrastructure.config.settings import Settings
 from app.infrastructure.db.session import DatabaseManager
+from app.infrastructure.observability.metrics import MetricsRegistry, default_metrics
 from app.presentation.errors.problem_details import build_problem_response
 
 router = APIRouter(tags=["health"])
@@ -54,3 +55,14 @@ async def health_ready(request: Request) -> JSONResponse:
             "checks": {"database": "ok"},
         },
     )
+
+
+@router.get("/metrics", status_code=status.HTTP_200_OK, include_in_schema=False)
+async def prometheus_metrics(request: Request) -> Response:
+    """Expose Prometheus RED, cache, rate-limit, and circuit-breaker metrics."""
+    settings: Settings = request.app.state.settings
+    if not settings.metrics_enabled:
+        return Response(status_code=status.HTTP_404_NOT_FOUND)
+    metrics: MetricsRegistry = getattr(request.app.state, "metrics", None) or default_metrics
+    payload, content_type = metrics.render_prometheus()
+    return Response(content=payload, media_type=content_type)

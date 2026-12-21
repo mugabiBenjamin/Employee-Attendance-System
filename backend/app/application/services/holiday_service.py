@@ -3,12 +3,21 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import date, datetime
+from typing import Any
+from uuid import UUID
 
 from app.application.dto.workforce import (
     _UNSET,
     CreateHolidayCommand,
     HolidayDTO,
     UpdateHolidayCommand,
+)
+from app.application.services._cache_helpers import (
+    DEFAULT_READ_CACHE_TTL_SECONDS,
+    invalidate_cache_prefix,
+    read_cached_json,
+    write_cached_dtos,
 )
 from app.application.services.audit_service import AuditService
 from app.domain.entities import Holiday
@@ -20,7 +29,7 @@ from app.domain.policies import (
     PolicyAction,
     PolicyResource,
 )
-from app.domain.ports import ClockPort, WorkforceUnitOfWork
+from app.domain.ports import CachePort, ClockPort, WorkforceUnitOfWork
 from app.domain.value_objects import AuditContext
 
 
@@ -34,11 +43,15 @@ class HolidayService:
         clock: ClockPort,
         audit_service: AuditService,
         policy: CentralAuthorizationPolicy | None = None,
+        cache: CachePort | None = None,
+        cache_ttl_seconds: int = DEFAULT_READ_CACHE_TTL_SECONDS,
     ) -> None:
         self._uow_factory = uow_factory
         self._clock = clock
         self._audit = audit_service
         self._policy = policy or CentralAuthorizationPolicy()
+        self._cache = cache
+        self._cache_ttl = cache_ttl_seconds
 
     async def create_holiday(
         self,
@@ -105,6 +118,7 @@ class HolidayService:
                 audit_context=audit_context,
             )
             await uow.commit()
+            await invalidate_cache_prefix(self._cache, f"t:{actor.tenant_id}:holidays:")
             return self._to_dto(holiday)
 
     async def get_holiday(self, actor: ActorContext, holiday_id: int) -> HolidayDTO:
@@ -136,6 +150,11 @@ class HolidayService:
             PolicyResource.HOLIDAY,
             target_tenant_id=actor.tenant_id,
         )
+        cache_key = f"t:{actor.tenant_id}:holidays:list:{year}:{department_id}:{limit}:{offset}"
+        cached = await read_cached_json(self._cache, cache_key)
+        if cached is not None:
+            return [self._dto_from_dict(item) for item in cached]
+
         async with self._uow_factory() as uow:
             await uow.set_tenant_context(actor.tenant_id, user_id=actor.user_id)
             rows = await uow.holidays.list_active(
@@ -145,7 +164,9 @@ class HolidayService:
                 limit=limit,
                 offset=offset,
             )
-            return [self._to_dto(r) for r in rows if r.is_active]
+            result = [self._to_dto(r) for r in rows if r.is_active]
+        await write_cached_dtos(self._cache, cache_key, result, ttl_seconds=self._cache_ttl)
+        return result
 
     async def update_holiday(
         self,
@@ -232,6 +253,7 @@ class HolidayService:
                 audit_context=audit_context,
             )
             await uow.commit()
+            await invalidate_cache_prefix(self._cache, f"t:{actor.tenant_id}:holidays:")
             return self._to_dto(saved)
 
     async def delete_holiday(
@@ -269,6 +291,24 @@ class HolidayService:
                 audit_context=audit_context,
             )
             await uow.commit()
+            await invalidate_cache_prefix(self._cache, f"t:{actor.tenant_id}:holidays:")
+
+    @staticmethod
+    def _dto_from_dict(raw: dict[str, Any]) -> HolidayDTO:
+        return HolidayDTO(
+            holiday_id=int(raw["holiday_id"]),
+            tenant_id=UUID(raw["tenant_id"]),
+            holiday_name=str(raw["holiday_name"]),
+            holiday_date=date.fromisoformat(raw["holiday_date"]),
+            year=int(raw["year"]),
+            description=raw["description"],
+            is_recurring=bool(raw["is_recurring"]),
+            applies_to_all=bool(raw["applies_to_all"]),
+            department_id=raw["department_id"],
+            is_active=bool(raw["is_active"]),
+            created_at=datetime.fromisoformat(raw["created_at"]) if raw["created_at"] else None,
+            updated_at=datetime.fromisoformat(raw["updated_at"]) if raw["updated_at"] else None,
+        )
 
     @staticmethod
     def _to_dto(h: Holiday) -> HolidayDTO:

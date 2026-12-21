@@ -9,6 +9,7 @@ from typing import Any
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from app.application.jobs import InProcessJobRunner
 from app.application.services.audit_service import AuditService
 from app.application.services.auth_service import AuthService
 from app.domain.enums import Permission
@@ -20,6 +21,7 @@ from app.domain.policies import (
     PolicyResource,
 )
 from app.domain.ports import (
+    CachePort,
     ChallengeStorePort,
     ClockPort,
     MailerPort,
@@ -88,6 +90,16 @@ def get_clock(request: Request) -> ClockPort:
 def get_policy(request: Request) -> CentralAuthorizationPolicy:
     policy: CentralAuthorizationPolicy = request.app.state.auth_policy
     return policy
+
+
+def get_cache_service(request: Request) -> CachePort | None:
+    cache: CachePort | None = getattr(request.app.state, "cache_service", None)
+    return cache
+
+
+def get_job_runner(request: Request) -> InProcessJobRunner | None:
+    runner: InProcessJobRunner | None = getattr(request.app.state, "job_runner", None)
+    return runner
 
 
 def get_audit_service(clock: ClockPort = Depends(get_clock)) -> AuditService:

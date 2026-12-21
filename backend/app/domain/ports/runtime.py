@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, Protocol, runtime_checkable
@@ -74,3 +75,16 @@ class IdempotencyStorePort(Protocol):
     async def release(self, tenant_id: UUID, key: str) -> None:
         """Delete an incomplete reservation after an unhandled error."""
         ...
+
+
+@runtime_checkable
+class PdfRendererPort(Protocol):
+    """PDF rendering contract (implemented by ReportLab in infrastructure or stdlib fallback)."""
+
+    def render_table_pdf(
+        self,
+        *,
+        title: str,
+        headers: Sequence[str],
+        rows: Sequence[Sequence[str]],
+    ) -> bytes: ...
