@@ -1,53 +1,103 @@
 [project]
 name = "backend"
-version = "0.1.0"
-description = "Employee Management System Backend"
+version = "0.2.0"
+description = "Multi-Tenant Employee Attendance & Leave Management System Backend"
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.14"
 dependencies = [
-    "aiofiles>=24.1.0",
-    "alembic>=1.16.4",
+    "aiofiles>=25.1.0",
+    "aiosmtplib>=4.0.0",
+    "alembic>=1.17.0",
+    "argon2-cffi>=25.1.0",
     "asyncpg>=0.30.0",
-    "bcrypt==4.0.1",
-    "cachetools>=6.1.0",
-    "celery>=5.5.3",
-    "fastapi>=0.116.1",
-    "fastapi-cors>=0.0.6",
-    "fastapi-mail>=1.5.0",
+    "bcrypt>=5.0.0",
+    "cachetools>=6.2.0",
+    "fastapi>=0.120.0",
     "httpx>=0.28.1",
-    "openpyxl>=3.1.5",
-    "passlib[bcrypt]>=1.7.4",
-    "pydantic>=2.11.7",
-    "pydantic-settings>=2.10.1",
-    "python-dateutil>=2.9.0.post0",
-    "python-dotenv>=1.1.1",
-    "python-jose[cryptography]>=3.5.0",
-    "python-json-logger>=3.3.0",
+    "opentelemetry-api>=1.38.0",
+    "opentelemetry-instrumentation-fastapi>=0.59b0",
+    "opentelemetry-instrumentation-sqlalchemy>=0.59b0",
+    "opentelemetry-sdk>=1.38.0",
+    "prometheus-client>=0.23.0",
+    "pydantic-settings>=2.11.0",
+    "pydantic[email]>=2.12.0",
+    "pyjwt[crypto]>=2.10.1",
     "python-multipart>=0.0.20",
-    "pytz>=2025.2",
-    "redis[async]>=6.2.0",
-    "reportlab>=4.4.2",
-    "slowapi>=0.1.9",
-    "sqlalchemy>=2.0.41",
+    "redis>=6.4.0",
+    "reportlab>=4.4.4",
+    "sqlalchemy[asyncio]>=2.0.44",
     "structlog>=25.4.0",
-    "tenacity>=9.1.2",
-    "uvicorn>=0.35.0",
+    "uvicorn[standard]>=0.38.0",
+    "webauthn>=2.7.0",
 ]
 
 [dependency-groups]
 dev = [
-    "black>=25.1.0",
-    "flake8>=7.3.0",
-    "httpx>=0.28.1",
-    "ipython>=9.4.0",
-    "isort>=6.0.1",
-    "mypy>=1.17.0",
-    "pre-commit>=4.2.0",
-    "pytest>=8.4.1",
-    "pytest-asyncio>=1.1.0",
-    "pytest-cov>=6.2.1",
-    "ruff>=0.12.5",
+    "locust>=2.42.0",
+    "mypy>=1.18.2",
+    "pytest>=8.4.2",
+    "pytest-asyncio>=1.2.0",
+    "pytest-cov>=7.0.0",
+    "ruff>=0.14.0",
+    "testcontainers[postgres]>=4.13.0",
+    "types-aiofiles>=25.1.0.20251011",
+    "types-cachetools>=6.2.0.20250827",
 ]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+src = ["app", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E",
+    "W",
+    "F",
+    "I",
+    "B",
+    "UP",
+    "SIM",
+    "ASYNC",
+    "RUF",
+]
+ignore = [
+    "B008",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"alembic/versions/*.py" = ["E501", "UP"]
+"tests/**/*.py" = ["S101"]
+
+[tool.mypy]
+python_version = "3.14"
+strict = false
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+no_implicit_optional = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+plugins = ["pydantic.mypy"]
+mypy_path = "."
+
+[[tool.mypy.overrides]]
+module = [
+    "asyncpg.*",
+    "webauthn.*",
+    "reportlab.*",
+    "opentelemetry.*",
+    "testcontainers.*",
+    "locust.*",
+    "aiosmtplib.*",
+]
+ignore_missing_imports = true
