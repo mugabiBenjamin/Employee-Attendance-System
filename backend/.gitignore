@@ -53,8 +53,9 @@ nosetests.xml
 *.cover
 *.py,cover
 
-# Type checkers 
+# Type checkers & linters
 .mypy_cache/
+.ruff_cache/
 .dmypy.json
 dmypy.json
 .pyre/
@@ -87,9 +88,8 @@ backup/
 *.tmp
 *.temp
 
-# Scripts & tests (local only)
+# Scripts (local only)
 scripts/
-tests/
 
 # Documentation 
 /site
