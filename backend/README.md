@@ -52,6 +52,7 @@ backend/
 ## Local Development Setup
 
 ### Prerequisites
+
 - **Python 3.14+** and **[uv](https://docs.astral.sh/uv/)**
 - **Docker** (for local PostgreSQL 16 + optional Redis 7 via `docker compose`)
 
@@ -91,18 +92,22 @@ Prometheus metrics: `GET /metrics`
 ## Database, Neon Serverless & Row-Level Security (RLS)
 
 ### Local PostgreSQL vs. Neon Serverless PostgreSQL
+
 Both environments run identical Alembic migrations. `app/infrastructure/config/settings.py` automatically detects Neon URLs (`*.neon.tech` and `-pooler.` endpoints):
+
 - Normalizes `postgres://` / `postgresql://` schemes to `postgresql+asyncpg://`.
 - Enforces SSL (`sslmode=require`) automatically for `neon.tech` hosts.
 - Disables asyncpg prepared-statement caches (`statement_cache_size=0`) when connected through PgBouncer or a Neon pooler (`-pooler.` or `DATABASE_USE_POOLER=true`).
 - Enables `pool_pre_ping=true` and `pool_recycle=300` to recover cleanly from Neon scale-to-zero.
 
 Recommended Neon environment variables:
+
 - `DATABASE_URL`: Pooled runtime connection string (`-pooler.` endpoint) using a least-privilege role.
 - `DATABASE_MIGRATION_URL`: Direct (unpooled) owner connection string used by `alembic upgrade head`.
 - `DATABASE_APP_URL` *(optional)*: Overrides `DATABASE_URL` at runtime when separating owner vs. runtime credentials locally.
 
 ### Least-Privilege RLS Role (`eas_app`)
+
 All 23 tenant-scoped tables enforce `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY` with policies scoped to `current_setting('app.current_tenant_id', true)::uuid`. Because PostgreSQL superusers and `BYPASSRLS` roles bypass RLS policies, production and integration tests run runtime queries as a least-privilege `NOSUPERUSER NOBYPASSRLS` role (`eas_app`):
 
 ```sql
@@ -116,6 +121,7 @@ Migrations (`0001`–`0004`) automatically grant `SELECT/INSERT/UPDATE/DELETE` o
 ## Core SaaS Flows
 
 ### 1. Multi-Tenant Onboarding
+
 1. **Register Tenant** — `POST /api/v1/onboarding/tenants/register`  
    Atomically creates the tenant, seeds 5 default RBAC roles (`employee`, `manager`, `hr`, `admin`, `super_admin`), seeds starter Annual/Sick `leave_policies`, creates the `"General"` department, creates the founding `super_admin` (Argon2id), sets the `HttpOnly` refresh cookie, and returns an access token.
 2. **Invite Employee** — `POST /api/v1/onboarding/invitations` *(HR/Admin)*  
@@ -126,6 +132,7 @@ Migrations (`0001`–`0004`) automatically grant `SELECT/INSERT/UPDATE/DELETE` o
    Returns completion flags (`profile_completed`, `has_emergency_contact`, `has_passkey`, `has_primary_department`, `has_active_shift`) and `completion_percentage`.
 
 ### 2. Authentication, Passkeys (WebAuthn) & Password Reset
+
 - **Password Login**: `POST /api/v1/auth/login` (Argon2id primary with transparent legacy bcrypt rehash; returns 15m JWT access token + `HttpOnly; SameSite=Lax` refresh cookie).
 - **Rotating Refresh Tokens**: `POST /api/v1/auth/refresh` rotates the opaque refresh token; reusing an already-rotated token immediately revokes the entire token family.
 - **Logout**: `POST /api/v1/auth/logout` revokes the refresh token in PostgreSQL, clears the cookie, and logs `LOGOUT`.
@@ -133,7 +140,9 @@ Migrations (`0001`–`0004`) automatically grant `SELECT/INSERT/UPDATE/DELETE` o
 - **Password Reset**: `POST /api/v1/auth/password-reset/{request,confirm}` issues single-use hashed tokens and revokes all active refresh sessions on confirmation.
 
 ### 3. Safe Retries with `Idempotency-Key`
+
 Mutating `/api/v1/*` endpoints (`POST`, `PUT`, `PATCH`) support an `Idempotency-Key` header (1–128 chars `[A-Za-z0-9_-:.]`):
+
 - Replaying the same key with the same request body returns the stored status/JSON with `X-Idempotency-Replayed: true` without duplicating writes.
 - Reusing the same key with a different payload returns `409 Conflict` (`application/problem+json`, `code: "idempotency_conflict"`).
 
