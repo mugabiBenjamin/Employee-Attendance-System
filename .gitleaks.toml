@@ -1,0 +1,15 @@
+title = "Employee Attendance System gitleaks configuration"
+
+[extend]
+# Keep the upstream default ruleset and only add narrow project allowlists.
+useDefault = true
+
+[allowlist]
+description = "Allow deterministic test-only JWT secrets in isolated test fixtures"
+# Match only literals that explicitly use the `test-` prefix. This keeps real
+# credentials in tests detectable while allowing fake JWT signing keys needed
+# by integration/load/chaos settings objects.
+regexTarget = "line"
+regexes = [
+  'jwt_secret_key="test-[a-z0-9-]+"',
+]
