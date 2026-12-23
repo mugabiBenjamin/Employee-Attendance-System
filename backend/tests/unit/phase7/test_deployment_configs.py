@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -180,3 +182,121 @@ def test_github_keep_warm_workflow_pings_health_ready_every_14_minutes() -> None
     assert "/health/ready" in run_script
     assert "curl --fail --silent --show-error --max-time 30 --retry 2" in run_script
     assert "RENDER_API_URL" in run_script
+
+
+@pytest.mark.unit
+def test_github_security_workflow_runs_secret_sast_dependency_and_iac_scans() -> None:
+    """Verify .github/workflows/security.yml exposes independent security checks."""
+    doc = _load_yaml(REPO_ROOT / ".github" / "workflows" / "security.yml")
+    assert isinstance(doc, dict)
+
+    triggers = doc.get("on") or doc.get(True)
+    assert isinstance(triggers, dict)
+    assert triggers["push"]["branches"] == ["main"]
+    assert triggers["pull_request"]["branches"] == ["main"]
+    assert triggers["schedule"] == [{"cron": "0 6 * * 1"}]
+    assert "workflow_dispatch" in triggers
+    assert doc["permissions"] == {"contents": "read"}
+
+    jobs = doc["jobs"]
+    expected_jobs = {
+        "secret-scan",
+        "bandit",
+        "semgrep",
+        "codeql",
+        "dependency-audit",
+        "iac-scan",
+    }
+    assert expected_jobs <= jobs.keys()
+    for job_name in expected_jobs:
+        assert jobs[job_name]["name"]
+        assert int(jobs[job_name]["timeout-minutes"]) > 0
+
+    secret_runs = "\n".join(str(step.get("run", "")) for step in jobs["secret-scan"]["steps"])
+    assert "gitleaks_${GITLEAKS_VERSION}_checksums.txt" in secret_runs
+    assert "sha256sum -c -" in secret_runs
+    assert "--config .gitleaks.toml" in secret_runs
+    assert "--no-git" in secret_runs
+
+    bandit_runs = "\n".join(str(step.get("run", "")) for step in jobs["bandit"]["steps"])
+    assert "bandit==1.9.4" in bandit_runs
+    assert "bandit -r app" in bandit_runs
+
+    semgrep_runs = "\n".join(str(step.get("run", "")) for step in jobs["semgrep"]["steps"])
+    assert "semgrep/semgrep:1.190.0" in semgrep_runs
+    assert "--config p/python" in semgrep_runs
+    assert "--severity ERROR" in semgrep_runs
+    assert "--error" in semgrep_runs
+
+    codeql_job = jobs["codeql"]
+    assert codeql_job["permissions"]["security-events"] == "write"
+    codeql_uses = [str(step.get("uses", "")) for step in codeql_job["steps"]]
+    assert any(use.startswith("github/codeql-action/init@v4") for use in codeql_uses)
+    assert any(use.startswith("github/codeql-action/analyze@v4") for use in codeql_uses)
+    codeql_init = next(
+        step for step in codeql_job["steps"] if str(step.get("uses", "")).startswith(
+            "github/codeql-action/init@v4"
+        )
+    )
+    assert codeql_init["with"]["languages"] == "python"
+
+    audit_runs = "\n".join(
+        str(step.get("run", "")) for step in jobs["dependency-audit"]["steps"]
+    )
+    assert "uv export --frozen --no-dev --no-emit-project --no-hashes" in audit_runs
+    assert "pip-audit==2.10.1" in audit_runs
+    assert "--disable-pip" in audit_runs
+    assert "--no-deps" in audit_runs
+    assert "--strict" in audit_runs
+
+    iac_steps = jobs["iac-scan"]["steps"]
+    trivy_step = next(
+        step
+        for step in iac_steps
+        if str(step.get("uses", "")).startswith("aquasecurity/trivy-action@")
+    )
+    assert "aquasecurity/trivy-action@v0.36.0" in trivy_step["uses"]
+    assert trivy_step["with"]["scan-type"] == "fs"
+    assert trivy_step["with"]["scanners"] == "misconfig"
+    assert trivy_step["with"]["severity"] == "HIGH,CRITICAL"
+    assert str(trivy_step["with"]["exit-code"]) == "1"
+
+
+@pytest.mark.unit
+def test_dependabot_config_tracks_backend_uv_docker_and_github_actions() -> None:
+    """Verify .github/dependabot.yml covers Python, Docker, and Actions updates."""
+    doc = _load_yaml(REPO_ROOT / ".github" / "dependabot.yml")
+    assert isinstance(doc, dict)
+    assert doc["version"] == 2
+
+    updates = {item["package-ecosystem"]: item for item in doc["updates"]}
+    assert set(updates) == {"uv", "docker", "github-actions"}
+    assert updates["uv"]["directory"] == "/backend"
+    assert updates["docker"]["directory"] == "/backend"
+    assert updates["github-actions"]["directory"] == "/"
+    for update in updates.values():
+        assert update["schedule"]["interval"] == "weekly"
+        assert update["commit-message"]["prefix"]
+
+
+@pytest.mark.unit
+def test_gitleaks_config_extends_defaults_with_narrow_test_fixture_allowlist() -> None:
+    """Verify .gitleaks.toml keeps default rules and only allows test-prefixed JWT keys."""
+    config = tomllib.loads((REPO_ROOT / ".gitleaks.toml").read_text(encoding="utf-8"))
+    assert config["extend"]["useDefault"] is True
+
+    allowlist = config["allowlist"]
+    assert "paths" not in allowlist
+    assert allowlist["regexTarget"] == "line"
+    regexes = allowlist["regexes"]
+    assert regexes
+
+    patterns = [re.compile(pattern) for pattern in regexes]
+    test_fixture_line = (
+        'jwt_secret_key="test-phase2-jwt-secret-key-at-least-32-chars"'
+    )
+    production_like_line = (
+        'jwt_secret_key="prod-live-signing-key-with-high-entropy-0123456789"'
+    )
+    assert any(pattern.search(test_fixture_line) for pattern in patterns)
+    assert not any(pattern.search(production_like_line) for pattern in patterns)
