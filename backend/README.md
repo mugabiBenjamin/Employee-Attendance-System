@@ -19,6 +19,7 @@ backend/
 │   │   ├── enums.py             # StrEnums + hierarchical RBAC PERMISSION_GROUPS
 │   │   ├── exceptions.py        # DomainError hierarchy (mapped to RFC 7807 in presentation/)
 │   │   ├── policies/            # CentralAuthorizationPolicy (RBAC + ReBAC hierarchy + tenant isolation)
+│   │   ├── sanitization.py      # NFC text, URL/email/timezone/slug validation, header/log/CSV scrubbing
 │   │   └── ports/               # typing.Protocol contracts (UnitOfWork, repositories, CachePort, MailerPort...)
 │   ├── application/             # Use-case orchestration — depends ONLY on domain/ + stdlib
 │   │   ├── dto/                 # Strict allow-listed command/response dataclasses (no mass assignment)
@@ -37,11 +38,12 @@ backend/
 │   └── presentation/            # FastAPI HTTP delivery layer
 │       ├── main.py              # App factory, lifespan (cache + job runner + periodic summary refresh), /metrics
 │       ├── middleware/          # RequestId, SecurityHeaders, Observability, RateLimit, Idempotency
+│       ├── validation.py        # Shared Pydantic sanitizers + StrictSchema (extra='forbid')
 │       ├── errors/              # RFC 7807 Problem Details (application/problem+json) handlers
 │       ├── dependencies/        # Bearer JWT -> ActorContext, RLS-scoped UoW, service & policy factories
 │       └── api/v1/              # Non-shadowed RESTful routers (85 OpenAPI 3.1 routes)
 ├── alembic/                     # Async Alembic migrations (ENUMs, composite indexes, materialized view, FORCE RLS)
-├── tests/                       # 6-layer test pyramid (unit, integration, contract, e2e, failure, load)
+├── tests/                       # 6-layer pyramid with capability-based unit/ and integration/ modules
 ├── Dockerfile                   # Multi-stage Python 3.14-slim + uv non-root container
 ├── docker-compose.yml           # Local PostgreSQL 16 + Redis 7
 └── pyproject.toml / uv.lock     # Python >=3.14 dependencies & tool config (ruff, mypy, pytest)
@@ -150,6 +152,17 @@ Mutating `/api/v1/*` endpoints (`POST`, `PUT`, `PATCH`) support an `Idempotency-
 
 ---
 
+## Input Sanitization & Error Handling
+
+- **Centralized input hygiene** — `app/domain/sanitization.py` provides framework-free helpers reused by domain entities, application DTOs, and the HTTP boundary.
+- **Plain text** — NFC-normalized, trimmed, length-checked, and rejected when empty or containing disallowed control/invisible formatting characters. Multiline fields normalize CRLF/CR to LF and permit only line breaks and tabs.
+- **Structured values** — Emails, tenant slugs, IANA timezones, and optional absolute `http`/`https` URLs (no embedded credentials or unsafe schemes such as `javascript:`/`data:`) are validated at the boundary and in domain value objects/DTOs.
+- **Strict request schemas** — `app/presentation/validation.py` reuses domain sanitizers through Pydantic `AfterValidator`s; request models inherit `StrictSchema` (`extra="forbid"`) to prevent mass assignment.
+- **Safe logs, mail, and exports** — Untrusted header values (e.g. `User-Agent`) and audit payloads are scrubbed, mail headers are validated, CSV cells neutralize spreadsheet formula prefixes, and PDF titles are scrubbed/XML-escaped.
+- **Consistent errors** — Domain exceptions map to RFC 7807 `application/problem+json` responses with stable `code`, `request_id`, structured `details`/`errors`, and `WWW-Authenticate`/`Retry-After` headers where applicable. Unexpected failures return a generic problem response without leaking internals.
+
+---
+
 ## Testing, Linting & Type Checking
 
 All quality checks run from `backend/`:
@@ -176,6 +189,49 @@ To run the interactive Locust load profile manually against a running server:
 ```bash
 uv run locust -f tests/load/locustfile.py --host http://localhost:8000
 ```
+
+### Test layout
+
+Tests are organized by capability rather than implementation history. Layer markers are applied automatically from `tests/<layer>/` paths (see `tests/conftest.py`), with capability subdirectories such as:
+
+- `tests/unit/` — `domain/`, `architecture/`, `identity/`, `organization/`, `workforce/`, `platform_services/`, `deployment/`
+- `tests/integration/` — `api/`, `database/`, `identity/`, `organization/`, `workforce/`, `platform_services/`
+- `tests/contract/`, `tests/e2e/`, `tests/failure/`, `tests/load/`
+
+Use capability-based names for new tests and helpers. Do not introduce `phaseN` naming; existing `phaseN` strings in deployed Alembic revision IDs and filenames are intentionally preserved.
+
+Integration, E2E, failure, and load tests run against real PostgreSQL 16. Fixtures resolve a database from `TEST_DATABASE_URL` when set, otherwise start an isolated local cluster (`initdb`/`pg_ctl`) or fall back to Testcontainers. Runtime paths are exercised with the least-privilege `eas_app` role.
+
+---
+
+## CI & Security Checks
+
+- **`.github/workflows/ci.yml`** — Runs Ruff, Mypy, Alembic upgrade/downgrade/upgrade round-trip, all six test pyramid layers, and the >=80% coverage gate against PostgreSQL 16 and Redis 7.
+- **`.github/workflows/security.yml`** — Runs on pull requests, pushes to `main`, and weekly on Monday 06:00 UTC:
+  - **Gitleaks** secret scan (pinned release, checksum-verified, `.gitleaks.toml`; only deterministic `test-*` JWT fixtures are allowlisted)
+  - **Bandit** Python SAST (`app` only, pinned version)
+  - **Semgrep OSS** Python and OWASP Top Ten rules (ERROR severity gates)
+  - **CodeQL** Python security-extended analysis
+  - **pip-audit** against the locked production dependency export
+  - **Trivy** IaC misconfiguration scan (HIGH/CRITICAL, Dockerfile/deployment config)
+
+Run the local equivalents from the repository root/backend as needed:
+
+```bash
+# From backend/
+uv run ruff check app tests alembic
+uv run mypy app
+uvx --from bandit==1.9.4 bandit -r app -ll -ii -q
+
+# From the repository root
+gitleaks detect --source . --no-git --config .gitleaks.toml --redact --verbose
+```
+
+---
+
+## Repository & Agent Guidance
+
+See [backend/AGENTS.md](AGENTS.md) for the backend-specific pointer and the root [AGENTS.md](../AGENTS.md) for repository-wide architecture rules, commands, testing conventions, and security expectations.
 
 ---
 
