@@ -20,14 +20,14 @@ dependencies = [
     "opentelemetry-sdk>=1.38.0",
     "prometheus-client>=0.23.0",
     "pydantic-settings>=2.11.0",
-    "pydantic[email]>=2.12.0",
-    "pyjwt[crypto]>=2.10.1",
+    "pydantic[email]>=2.14.4",
+    "pyjwt[crypto]>=2.15.1",
     "python-multipart>=0.0.20",
     "redis>=6.4.0",
     "reportlab>=4.4.4",
-    "sqlalchemy[asyncio]>=2.0.44",
+    "sqlalchemy[asyncio]>=2.1.10",
     "structlog>=25.4.0",
-    "uvicorn[standard]>=0.38.0",
+    "uvicorn[standard]>=0.58.0",
     "webauthn>=2.7.0",
 ]
 
@@ -39,7 +39,7 @@ dev = [
     "pytest-asyncio>=1.2.0",
     "pytest-cov>=7.0.0",
     "ruff>=0.14.0",
-    "testcontainers[postgres]>=4.13.0",
+    "testcontainers[postgres]>=4.15.0",
     "types-aiofiles>=25.1.0.20251011",
     "types-cachetools>=6.2.0.20250827",
 ]
