@@ -8,25 +8,39 @@ from uuid import UUID, uuid5
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.domain.exceptions import ValidationError
 from app.domain.ports.runtime import IdempotencyStorePort
+from app.domain.value_objects import IdempotencyKey
 from app.infrastructure.resilience.idempotency import (
     SqlAlchemyIdempotencyStore,
     compute_request_hash,
 )
 from app.presentation.middleware.request_id import current_request_id
-
-PROBLEM_JSON_MEDIA_TYPE = "application/problem+json"
+from app.presentation.problem_constants import (
+    PROBLEM_JSON_MEDIA_TYPE,
+    PROBLEM_TYPE_BASE_URI,
+)
 
 IDEMPOTENCY_HEADER = b"idempotency-key"
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH"})
 _PUBLIC_IDEM_NAMESPACE = UUID("3b4f1b68-9f12-4c2b-9d1a-5d6f7e8a9b0c")
+# Conservative allow-list of response headers safe and useful to replay.
+_REPLAYABLE_RESPONSE_HEADERS = frozenset(
+    {
+        "cache-control",
+        "content-disposition",
+        "content-language",
+        "etag",
+        "location",
+        "vary",
+    }
+)
 
 
 def _extract_idempotency_key(scope: Scope) -> str | None:
     for raw_name, raw_value in scope.get("headers", []):
         if bytes(raw_name).lower() == IDEMPOTENCY_HEADER:
-            val = bytes(raw_value).decode("latin-1").strip()
-            return val if val else None
+            return bytes(raw_value).decode("latin-1").strip()
     return None
 
 
@@ -52,7 +66,7 @@ async def _send_problem(
     request_id: str,
 ) -> None:
     payload: dict[str, Any] = {
-        "type": f"https://api.eas.internal/problems/{code}",
+        "type": f"{PROBLEM_TYPE_BASE_URI}/{code}",
         "title": title,
         "status": status_code,
         "detail": detail,
@@ -93,8 +107,25 @@ class IdempotencyMiddleware:
             return
 
         idem_key = _extract_idempotency_key(scope)
-        if not idem_key:
+        if idem_key is None:
             await self.app(scope, receive, send)
+            return
+
+        request_id = str(
+            scope.get("state", {}).get("request_id") or current_request_id.get() or ""
+        )
+        try:
+            validated_idem_key = IdempotencyKey(idem_key).value
+        except ValidationError as exc:
+            await _send_problem(
+                send,
+                status_code=400,
+                title="Bad Request",
+                detail=exc.message,
+                code="invalid_idempotency_key",
+                instance=path,
+                request_id=request_id,
+            )
             return
 
         app_state = getattr(scope.get("app"), "state", None)
@@ -114,9 +145,6 @@ class IdempotencyMiddleware:
 
         settings = getattr(app_state, "settings", None)
         ttl_seconds = getattr(settings, "idempotency_ttl_seconds", 86_400)
-        request_id = str(
-            scope.get("state", {}).get("request_id") or current_request_id.get() or ""
-        )
 
         # Read and buffer request body so we can hash it and still replay to downstream handler
         chunks: list[bytes] = []
@@ -134,7 +162,7 @@ class IdempotencyMiddleware:
 
         request_hash = compute_request_hash(method=method, path=path, body=body_bytes)
         scoped_key = SqlAlchemyIdempotencyStore.make_scoped_key(
-            method=method, path=path, key=idem_key
+            method=method, path=path, key=validated_idem_key
         )
 
         reserved = await store.reserve(
@@ -171,15 +199,26 @@ class IdempotencyMiddleware:
 
                 if existing.is_completed and existing.status_code is not None:
                     replay_body = existing.response_body or b""
+                    replay_headers: list[tuple[bytes, bytes]] = [
+                        (b"content-type", existing.content_type.encode("ascii")),
+                        (b"content-length", str(len(replay_body)).encode("ascii")),
+                    ]
+                    for h_name, h_val in existing.response_headers.items():
+                        lower_name = h_name.lower()
+                        if (
+                            lower_name in _REPLAYABLE_RESPONSE_HEADERS
+                            and "\r" not in h_val
+                            and "\n" not in h_val
+                        ):
+                            replay_headers.append(
+                                (lower_name.encode("ascii"), h_val.encode("latin-1"))
+                            )
+                    replay_headers.append((b"x-idempotency-replayed", b"true"))
                     await send(
                         {
                             "type": "http.response.start",
                             "status": existing.status_code,
-                            "headers": [
-                                (b"content-type", existing.content_type.encode("ascii")),
-                                (b"content-length", str(len(replay_body)).encode("ascii")),
-                                (b"x-idempotency-replayed", b"true"),
-                            ],
+                            "headers": replay_headers,
                         }
                     )
                     await send(
@@ -213,6 +252,7 @@ class IdempotencyMiddleware:
 
         response_status: int | None = None
         response_content_type = "application/json"
+        response_headers: dict[str, str] = {}
         response_chunks: list[bytes] = []
 
         async def capture_send(message: Message) -> None:
@@ -220,9 +260,12 @@ class IdempotencyMiddleware:
             if message["type"] == "http.response.start":
                 response_status = int(message["status"])
                 for h_name, h_val in message.get("headers", []):
-                    if bytes(h_name).lower() == b"content-type":
-                        response_content_type = bytes(h_val).decode("latin-1")
-                        break
+                    name = bytes(h_name).decode("latin-1").lower()
+                    value = bytes(h_val).decode("latin-1")
+                    if name == "content-type":
+                        response_content_type = value
+                    elif name in _REPLAYABLE_RESPONSE_HEADERS:
+                        response_headers[name] = value
             elif message["type"] == "http.response.body":
                 chunk = message.get("body", b"")
                 if chunk:
@@ -242,6 +285,7 @@ class IdempotencyMiddleware:
                 status_code=response_status,
                 response_body=b"".join(response_chunks),
                 content_type=response_content_type,
+                response_headers=response_headers,
             )
         else:
             await store.release(tenant_id, scoped_key)

@@ -40,9 +40,9 @@ from app.infrastructure.reporting import ReportLabPdfRenderer
 from app.infrastructure.resilience import SqlAlchemyIdempotencyStore
 from app.infrastructure.security import (
     Argon2PasswordHasher,
-    InMemoryChallengeStore,
     JwtTokenProvider,
     WebAuthnPasskeyProvider,
+    create_challenge_store,
 )
 from app.presentation.api.health import router as health_router
 from app.presentation.api.v1 import v1_router
@@ -100,6 +100,7 @@ def create_app(
         otlp_endpoint=cfg.otel_exporter_otlp_endpoint,
     )
     active_job_runner = job_runner or InProcessJobRunner(max_concurrency=4)
+    active_challenge_store = challenge_store or create_challenge_store(cfg.redis_url)
     should_run_periodic = (
         enable_periodic_refresh
         if enable_periodic_refresh is not None
@@ -150,6 +151,7 @@ def create_app(
             await active_job_runner.shutdown(timeout_seconds=5.0)
             await active_cache.close()
             await active_rate_limiter.close()
+            await active_challenge_store.close()
             if owns_db_manager:
                 await active_db_manager.dispose()
 
@@ -165,7 +167,7 @@ def create_app(
     app.state.token_provider = token_provider or JwtTokenProvider.from_settings(cfg)
     app.state.mailer = active_mailer
     app.state.passkey_provider = passkey_provider or WebAuthnPasskeyProvider.from_settings(cfg)
-    app.state.challenge_store = challenge_store or InMemoryChallengeStore()
+    app.state.challenge_store = active_challenge_store
     app.state.clock = clock or UtcSystemClock()
     app.state.auth_policy = auth_policy or CentralAuthorizationPolicy()
     app.state.cache_service = active_cache

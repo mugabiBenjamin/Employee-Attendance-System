@@ -51,6 +51,7 @@ def _seed_env(
     *,
     password_hash: str = "argon2id$SecretPass123!",
     role_name: RoleName = RoleName.EMPLOYEE,
+    hasher: FakePasswordHasher | None = None,
 ) -> tuple[
     InMemoryStore,
     FakeClock,
@@ -98,9 +99,10 @@ def _seed_env(
         )
     )
 
+    active_hasher = hasher or FakePasswordHasher()
     service = AuthService(
         uow_factory=lambda: InMemoryAuthUnitOfWork(store),
-        password_hasher=FakePasswordHasher(),
+        password_hasher=active_hasher,
         token_provider=FakeTokenProvider(clock),
         clock=clock,
         audit_service=AuditService(clock),
@@ -145,6 +147,32 @@ async def test_login_rejects_wrong_password_and_unknown_tenant() -> None:
         await service.login(
             LoginCommand(email="alice@acme.com", password="SecretPass123!", tenant_slug="ghost")
         )
+
+
+async def test_login_unknown_or_inactive_accounts_still_run_password_verification() -> None:
+    """Unknown tenant/user and inactive accounts must perform dummy hash verification."""
+    hasher = FakePasswordHasher()
+    store, _, _, _, service, tid, user = _seed_env(hasher=hasher)
+
+    cases = [
+        LoginCommand(email="alice@acme.com", password="SecretPass123!", tenant_slug="ghost"),
+        LoginCommand(email="nobody@acme.com", password="SecretPass123!", tenant_slug="acme"),
+    ]
+    user.is_active = False
+    cases.append(
+        LoginCommand(email="alice@acme.com", password="SecretPass123!", tenant_slug="acme")
+    )
+
+    for command in cases:
+        hasher.verify_calls.clear()
+        with pytest.raises(AuthenticationError, match="Invalid email or password"):
+            await service.login(command)
+        assert len(hasher.verify_calls) == 1
+        assert hasher.verify_calls[0][1].startswith("$argon2id$")
+        assert hasher.verify_calls[0][1] != user.password_hash
+
+    # Sanity check: tenant/user identifiers were not mutated by failed attempts.
+    assert tid in store.tenants
 
 
 async def test_refresh_rotation_and_reuse_revokes_entire_family() -> None:

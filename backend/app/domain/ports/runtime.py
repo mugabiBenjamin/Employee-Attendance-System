@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any, Protocol, runtime_checkable
 from uuid import UUID
@@ -43,6 +43,7 @@ class IdempotencyRecord:
     is_completed: bool = False
     created_at: datetime | None = None
     expires_at: datetime | None = None
+    response_headers: dict[str, str] = field(default_factory=dict)
 
 
 @runtime_checkable
@@ -70,6 +71,7 @@ class IdempotencyStorePort(Protocol):
         status_code: int,
         response_body: bytes,
         content_type: str = "application/json",
+        response_headers: dict[str, str] | None = None,
     ) -> None: ...
 
     async def release(self, tenant_id: UUID, key: str) -> None:

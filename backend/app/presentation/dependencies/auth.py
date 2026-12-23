@@ -32,6 +32,7 @@ from app.domain.ports import (
 from app.domain.value_objects import AuditContext
 from app.infrastructure.config.settings import Settings
 from app.infrastructure.db.session import DatabaseManager, SqlAlchemyUnitOfWork
+from app.presentation.client_ip import resolve_client_ip
 from app.presentation.middleware.request_id import get_request_id
 
 _bearer_scheme = HTTPBearer(auto_error=False)
@@ -142,13 +143,17 @@ def extract_audit_context(
     user_id: int | None = None,
 ) -> AuditContext:
     """Build an ``AuditContext`` from HTTP request headers, client IP, and correlation ID."""
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        ip_address: str | None = forwarded.split(",")[0].strip() or None
-    elif request.client is not None:
-        ip_address = request.client.host
-    else:
-        ip_address = None
+    settings = getattr(request.app.state, "settings", None)
+    trusted_proxy_hops = (
+        int(getattr(settings, "trusted_proxy_hops", 0)) if settings is not None else 0
+    )
+    forwarded_values = request.headers.getlist("x-forwarded-for")
+    forwarded = ", ".join(forwarded_values) if forwarded_values else None
+    ip_address = resolve_client_ip(
+        client_host=request.client.host if request.client is not None else None,
+        x_forwarded_for=forwarded,
+        trusted_proxy_hops=trusted_proxy_hops,
+    )
 
     return AuditContext(
         request_id=get_request_id(request),

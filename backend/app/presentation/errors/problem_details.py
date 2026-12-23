@@ -25,11 +25,12 @@ from app.domain.exceptions import (
     ValidationError,
 )
 from app.presentation.middleware.request_id import REQUEST_ID_HEADER, get_request_id
+from app.presentation.problem_constants import (
+    PROBLEM_JSON_MEDIA_TYPE,
+    PROBLEM_TYPE_BASE_URI,
+)
 
 logger = logging.getLogger(__name__)
-
-PROBLEM_JSON_MEDIA_TYPE = "application/problem+json"
-PROBLEM_TYPE_BASE_URI = "https://api.employee-attendance.local/problems"
 
 # Ordered most-specific subclass first for isinstance resolution.
 _DOMAIN_STATUS_MAP: tuple[tuple[type[DomainError], int, str], ...] = (

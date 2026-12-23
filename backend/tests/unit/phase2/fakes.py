@@ -51,10 +51,14 @@ class FakeClock:
 class FakePasswordHasher:
     """Simulates Argon2id primary hashing + legacy bcrypt verification & rehash detection."""
 
+    def __init__(self) -> None:
+        self.verify_calls: list[tuple[str, str]] = []
+
     def hash(self, plain_password: str) -> str:
         return f"argon2id${plain_password}"
 
     def verify(self, plain_password: str, password_hash: str) -> bool:
+        self.verify_calls.append((plain_password, password_hash))
         return password_hash in {f"argon2id${plain_password}", f"$2b$legacy${plain_password}"}
 
     def needs_rehash(self, password_hash: str) -> bool:
@@ -131,6 +135,9 @@ class FakeChallengeStore:
         if self._clock.now() >= expires_at:
             return None
         return challenge
+
+    async def close(self) -> None:
+        self._data.clear()
 
 
 class FakePasskeyProvider:

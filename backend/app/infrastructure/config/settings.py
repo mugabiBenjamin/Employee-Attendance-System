@@ -5,11 +5,19 @@ from __future__ import annotations
 import contextlib
 import ssl
 from functools import lru_cache
-from typing import Any, Literal
+from typing import Any, Literal, Self
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_MIN_PRODUCTION_SECRET_LENGTH = 32
+_INSECURE_SECRET_PREFIXES = (
+    "dev-insecure",
+    "change-me",
+    "changeme",
+    "replace-me",
+)
 
 
 def normalize_asyncpg_url(raw_url: str) -> tuple[str, dict[str, str]]:
@@ -124,6 +132,9 @@ class Settings(BaseSettings):
     rate_limit_enabled: bool = True
     rate_limit_default_rpm: int = Field(default=120, ge=1)
     idempotency_ttl_seconds: int = Field(default=86400, ge=60)
+    # Number of reverse-proxy hops whose X-Forwarded-For entries are trusted.
+    # 0 ignores X-Forwarded-For entirely (safe default); set to 1 behind one proxy (e.g. Render).
+    trusted_proxy_hops: int = Field(default=0, ge=0, le=10)
 
     # Observability
     metrics_enabled: bool = True
@@ -143,6 +154,26 @@ class Settings(BaseSettings):
         if isinstance(value, str) and value.strip() == "":
             return None
         return value
+
+    @model_validator(mode="after")
+    def _validate_production_secrets(self) -> Self:
+        """Refuse insecure or placeholder signing secrets when running in production."""
+        if self.environment != "production":
+            return self
+
+        for field_name in ("secret_key", "jwt_secret_key"):
+            value = str(getattr(self, field_name)).strip()
+            if (
+                len(value) < _MIN_PRODUCTION_SECRET_LENGTH
+                or value.lower().startswith(_INSECURE_SECRET_PREFIXES)
+            ):
+                raise ValueError(
+                    f"{field_name.upper()} must be a secure random value of at least "
+                    f"{_MIN_PRODUCTION_SECRET_LENGTH} characters in production"
+                )
+        if self.secret_key.strip() == self.jwt_secret_key.strip():
+            raise ValueError("SECRET_KEY and JWT_SECRET_KEY must be different in production")
+        return self
 
     def get_effective_database_url(self, *, for_migrations: bool = False) -> str:
         """Return the raw DB URL appropriate for runtime or migrations."""

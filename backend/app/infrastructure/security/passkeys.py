@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
+import logging
 import secrets
-from collections.abc import Sequence
+import time
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -30,6 +33,8 @@ from app.domain.ports.security import (
 )
 from app.infrastructure.config.settings import Settings
 
+logger = logging.getLogger(__name__)
+
 
 class InMemoryChallengeStore:
     """Implements ``app.domain.ports.ChallengeStorePort`` with single-use TTL semantics."""
@@ -53,10 +58,97 @@ class InMemoryChallengeStore:
             return None
         return challenge
 
+    async def close(self) -> None:
+        self._store.clear()
+
     def _purge_expired(self, now: datetime) -> None:
         expired = [k for k, (_, exp) in self._store.items() if now >= exp]
         for key in expired:
             self._store.pop(key, None)
+
+
+class RedisChallengeStore:
+    """Redis-backed single-use TTL challenge store with in-memory failover.
+
+    Challenges are popped atomically with ``GETDEL`` so concurrent verification
+    attempts on different workers cannot redeem the same challenge twice.
+    """
+
+    def __init__(
+        self,
+        redis_url: str,
+        *,
+        fallback: InMemoryChallengeStore | None = None,
+        key_prefix: str = "webauthn:challenge:",
+        socket_timeout: float = 0.5,
+        socket_connect_timeout: float = 0.5,
+        retry_cooldown_seconds: float = 15.0,
+        time_fn: Callable[[], float] | None = None,
+    ) -> None:
+        import redis.asyncio as aioredis
+
+        self._fallback = fallback or InMemoryChallengeStore()
+        self._key_prefix = key_prefix
+        self._time = time_fn or time.monotonic
+        self._retry_cooldown = retry_cooldown_seconds
+        self._unhealthy_until: float = 0.0
+        self._client: aioredis.Redis = aioredis.from_url(
+            redis_url,
+            socket_timeout=socket_timeout,
+            socket_connect_timeout=socket_connect_timeout,
+            decode_responses=False,
+        )
+
+    @property
+    def is_using_fallback(self) -> bool:
+        return self._time() < self._unhealthy_until
+
+    def _redis_key(self, key: str) -> str:
+        return f"{self._key_prefix}{key}"
+
+    def _mark_unhealthy(self, exc: Exception) -> None:
+        self._unhealthy_until = self._time() + self._retry_cooldown
+        logger.warning(
+            "Redis unavailable for WebAuthn challenges; falling back to in-memory store "
+            "for %.1fs: %s",
+            self._retry_cooldown,
+            exc,
+        )
+
+    async def store(self, key: str, challenge: bytes, *, ttl_seconds: int = 300) -> None:
+        ttl = max(1, int(ttl_seconds))
+        if self.is_using_fallback:
+            await self._fallback.store(key, challenge, ttl_seconds=ttl)
+            return
+        try:
+            await self._client.set(self._redis_key(key), challenge, ex=ttl)
+        except Exception as exc:
+            self._mark_unhealthy(exc)
+            await self._fallback.store(key, challenge, ttl_seconds=ttl)
+
+    async def pop(self, key: str) -> bytes | None:
+        if self.is_using_fallback:
+            return await self._fallback.pop(key)
+        try:
+            raw = await self._client.getdel(self._redis_key(key))
+        except Exception as exc:
+            self._mark_unhealthy(exc)
+            return await self._fallback.pop(key)
+        if raw is None:
+            return None
+        return raw.encode("utf-8") if isinstance(raw, str) else bytes(raw)
+
+    async def close(self) -> None:
+        with contextlib.suppress(Exception):
+            await self._client.aclose()
+        await self._fallback.close()
+
+
+def create_challenge_store(redis_url: str | None) -> InMemoryChallengeStore | RedisChallengeStore:
+    """Use Redis-backed distributed challenges when configured, else in-memory fallback."""
+    if redis_url:
+        return RedisChallengeStore(redis_url)
+    return InMemoryChallengeStore()
 
 
 class WebAuthnPasskeyProvider:
