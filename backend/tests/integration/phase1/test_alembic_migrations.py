@@ -189,7 +189,9 @@ def test_neon_and_pooler_engine_config_auto_detection() -> None:
         database_url=(
             "postgres://neondb_owner:secret@ep-cool-pine-123456-pooler.us-east-2.aws.neon.tech"
             "/neondb?sslmode=require&channel_binding=require"
-        )
+        ),
+        database_app_url=None,
+        database_migration_url=None,
     )
     clean_url, connect_args = neon_pooler_settings.build_asyncpg_engine_config()
     assert clean_url.startswith("postgresql+asyncpg://")
@@ -201,6 +203,8 @@ def test_neon_and_pooler_engine_config_auto_detection() -> None:
 
     local_settings = Settings(
         database_url="postgresql://user:pass@localhost:5432/eas",
+        database_app_url=None,
+        database_migration_url=None,
         database_ssl_mode="disable",
         database_use_pooler=False,
     )

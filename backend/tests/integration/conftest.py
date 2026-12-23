@@ -205,7 +205,12 @@ def pg_server() -> Generator[PostgresTestServer]:
 @pytest_asyncio.fixture(scope="session")
 async def migrated_pg_server(pg_server: PostgresTestServer) -> PostgresTestServer:
     """Ensure ``eas_app`` exists and Alembic ``upgrade head`` has run."""
-    owner_settings = Settings(database_url=pg_server.owner_url, database_ssl_mode="disable")
+    owner_settings = Settings(
+        database_url=pg_server.owner_url,
+        database_app_url=None,
+        database_migration_url=None,
+        database_ssl_mode="disable",
+    )
     engine: AsyncEngine = create_db_engine(owner_settings, use_null_pool=True)
     try:
         async with engine.begin() as conn:
@@ -235,7 +240,12 @@ async def owner_db_manager(
     migrated_pg_server: PostgresTestServer,
 ) -> AsyncGenerator[DatabaseManager]:
     """DatabaseManager connected as the schema owner (for setup/teardown/admin ops)."""
-    settings = Settings(database_url=migrated_pg_server.owner_url, database_ssl_mode="disable")
+    settings = Settings(
+        database_url=migrated_pg_server.owner_url,
+        database_app_url=None,
+        database_migration_url=None,
+        database_ssl_mode="disable",
+    )
     mgr = DatabaseManager(settings)
     mgr.init(use_null_pool=True)
     try:
@@ -249,7 +259,12 @@ async def app_db_manager(
     migrated_pg_server: PostgresTestServer,
 ) -> AsyncGenerator[DatabaseManager]:
     """DatabaseManager connected as the least-privilege non-BYPASSRLS ``eas_app`` role."""
-    settings = Settings(database_url=migrated_pg_server.app_url, database_ssl_mode="disable")
+    settings = Settings(
+        database_url=migrated_pg_server.app_url,
+        database_app_url=migrated_pg_server.app_url,
+        database_migration_url=None,
+        database_ssl_mode="disable",
+    )
     mgr = DatabaseManager(settings)
     mgr.init(use_null_pool=True)
     try:
