@@ -231,11 +231,11 @@ def test_github_security_workflow_runs_secret_sast_dependency_and_iac_scans() ->
     codeql_job = jobs["codeql"]
     assert codeql_job["permissions"]["security-events"] == "write"
     codeql_uses = [str(step.get("uses", "")) for step in codeql_job["steps"]]
-    assert any(use.startswith("github/codeql-action/init@v3") for use in codeql_uses)
-    assert any(use.startswith("github/codeql-action/analyze@v3") for use in codeql_uses)
+    assert any(use.startswith("github/codeql-action/init@v4") for use in codeql_uses)
+    assert any(use.startswith("github/codeql-action/analyze@v4") for use in codeql_uses)
     codeql_init = next(
         step for step in codeql_job["steps"] if str(step.get("uses", "")).startswith(
-            "github/codeql-action/init@v3"
+            "github/codeql-action/init@v4"
         )
     )
     assert codeql_init["with"]["languages"] == "python"
