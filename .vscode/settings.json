@@ -1,0 +1,7 @@
+{
+  "yaml.schemas": {
+    "https://json.schemastore.org/github-action.json": [
+      ".github/actions/**/action.yml"
+    ]
+  }
+}
