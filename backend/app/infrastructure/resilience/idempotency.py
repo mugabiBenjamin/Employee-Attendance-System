@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.domain.ports.cache import CachePort
 from app.domain.ports.runtime import IdempotencyRecord
+from app.domain.value_objects import IdempotencyKey
 from app.infrastructure.db.models.security import IdempotencyKeyModel
 
 
@@ -43,15 +44,28 @@ class SqlAlchemyIdempotencyStore:
 
     @staticmethod
     def _split_scoped_key(key: str) -> tuple[str, str, str]:
-        """Parse ``METHOD:PATH:RAW_KEY`` or default to ``('POST', '/', key)``."""
+        """Parse and validate ``METHOD:PATH:RAW_KEY`` (defaulting to ``POST:/``)."""
         parts = key.split(":", 2)
         if len(parts) == 3 and parts[0] in {"POST", "PUT", "PATCH", "DELETE"}:
-            return parts[0], parts[1], parts[2][:128]
-        return "POST", "/", key[:128]
+            method, path, raw_key = parts
+        else:
+            method, path, raw_key = "POST", "/", key
+        return method, path, IdempotencyKey(raw_key).value
 
     @staticmethod
     def make_scoped_key(*, method: str, path: str, key: str) -> str:
-        return f"{method.upper()}:{path}:{key}"
+        validated_key = IdempotencyKey(key).value
+        return f"{method.upper()}:{path}:{validated_key}"
+
+    @staticmethod
+    def _normalize_headers(headers: dict[str, Any] | None) -> dict[str, str]:
+        if not isinstance(headers, dict):
+            return {}
+        return {
+            str(name).lower(): str(value)
+            for name, value in headers.items()
+            if str(name).lower() != "content-type"
+        }
 
     @staticmethod
     def _cache_key(tenant_id: UUID, key: str) -> str:
@@ -108,6 +122,7 @@ class SqlAlchemyIdempotencyStore:
                         ),
                         content_type=data.get("content_type", "application/json"),
                         is_completed=bool(data.get("is_completed", False)),
+                        response_headers=self._normalize_headers(data.get("response_headers")),
                     )
                 except Exception:
                     pass
@@ -140,6 +155,7 @@ class SqlAlchemyIdempotencyStore:
                 is_completed=row.response_status is not None,
                 created_at=row.created_at,
                 expires_at=row.expires_at,
+                response_headers=self._normalize_headers(row.response_headers),
             )
 
     async def reserve(
@@ -197,9 +213,11 @@ class SqlAlchemyIdempotencyStore:
         status_code: int,
         response_body: bytes,
         content_type: str = "application/json",
+        response_headers: dict[str, str] | None = None,
     ) -> None:
         method, path, raw_key = self._split_scoped_key(key)
         encoded = self._encode_body(response_body, content_type)
+        extra_headers = self._normalize_headers(response_headers)
         request_hash = ""
         ttl_remaining = 3600
 
@@ -215,7 +233,7 @@ class SqlAlchemyIdempotencyStore:
             if row is not None:
                 row.response_status = status_code
                 row.response_body = encoded
-                row.response_headers = {"content-type": content_type}
+                row.response_headers = {"content-type": content_type, **extra_headers}
                 request_hash = row.request_hash
                 ttl_remaining = max(
                     60, int((row.expires_at - datetime.now(UTC)).total_seconds())
@@ -229,6 +247,7 @@ class SqlAlchemyIdempotencyStore:
                 "response_body_b64": base64.b64encode(response_body).decode("ascii"),
                 "content_type": content_type,
                 "is_completed": True,
+                "response_headers": extra_headers,
             }
             await self._cache.set(
                 self._cache_key(tenant_id, key),

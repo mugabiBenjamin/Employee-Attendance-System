@@ -3,7 +3,9 @@
 from app.infrastructure.security.hashing import Argon2PasswordHasher
 from app.infrastructure.security.passkeys import (
     InMemoryChallengeStore,
+    RedisChallengeStore,
     WebAuthnPasskeyProvider,
+    create_challenge_store,
 )
 from app.infrastructure.security.password_reset import (
     IssuedPasswordResetToken,
@@ -17,5 +19,7 @@ __all__ = [
     "IssuedPasswordResetToken",
     "JwtTokenProvider",
     "PasswordResetTokenManager",
+    "RedisChallengeStore",
     "WebAuthnPasskeyProvider",
+    "create_challenge_store",
 ]

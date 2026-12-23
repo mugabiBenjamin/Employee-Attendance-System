@@ -38,6 +38,7 @@ def test_render_yaml_blueprint_is_valid_and_production_hardened() -> None:
     assert env_map["DATABASE_SSL_MODE"]["value"] == "require"
     assert env_map["SECRET_KEY"]["generateValue"] is True
     assert env_map["JWT_SECRET_KEY"]["generateValue"] is True
+    assert env_map["TRUSTED_PROXY_HOPS"]["value"] == "1"
     for required_secret_key in (
         "DATABASE_URL",
         "REDIS_URL",

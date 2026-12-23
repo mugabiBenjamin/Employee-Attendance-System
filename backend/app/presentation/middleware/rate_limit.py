@@ -10,23 +10,38 @@ from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.infrastructure.rate_limit.token_bucket import LayeredTokenBucketLimiter
+from app.presentation.client_ip import resolve_client_ip
 from app.presentation.middleware.request_id import current_request_id
-
-PROBLEM_JSON_MEDIA_TYPE = "application/problem+json"
+from app.presentation.problem_constants import (
+    PROBLEM_JSON_MEDIA_TYPE,
+    PROBLEM_TYPE_BASE_URI,
+)
 
 _BYPASS_PATHS = frozenset({"/health/live", "/health/ready", "/metrics"})
 
 
-def _client_ip(scope: Scope) -> str:
-    for raw_name, raw_value in scope.get("headers", []):
-        if bytes(raw_name).lower() == b"x-forwarded-for":
-            first = bytes(raw_value).decode("latin-1").split(",")[0].strip()
-            if first:
-                return first
+def _forwarded_for_header(scope: Scope) -> str | None:
+    values = [
+        bytes(raw_value).decode("latin-1")
+        for raw_name, raw_value in scope.get("headers", [])
+        if bytes(raw_name).lower() == b"x-forwarded-for"
+    ]
+    if not values:
+        return None
+    return ", ".join(values)
+
+
+def _client_ip(scope: Scope, *, trusted_proxy_hops: int = 0) -> str:
     client = scope.get("client")
-    if isinstance(client, tuple) and client:
-        return str(client[0])
-    return "unknown"
+    client_host = str(client[0]) if isinstance(client, tuple) and client else None
+    return (
+        resolve_client_ip(
+            client_host=client_host,
+            x_forwarded_for=_forwarded_for_header(scope),
+            trusted_proxy_hops=trusted_proxy_hops,
+        )
+        or "unknown"
+    )
 
 
 class RateLimitMiddleware:
@@ -57,7 +72,14 @@ class RateLimitMiddleware:
         user_id = state.get("user_id")
         method = str(scope.get("method", "GET")).upper()
 
-        user_key = f"u:{user_id}" if user_id is not None else f"ip:{_client_ip(scope)}"
+        trusted_proxy_hops = (
+            int(getattr(settings, "trusted_proxy_hops", 0)) if settings is not None else 0
+        )
+        user_key = (
+            f"u:{user_id}"
+            if user_id is not None
+            else f"ip:{_client_ip(scope, trusted_proxy_hops=trusted_proxy_hops)}"
+        )
         tenant_key = str(tenant_id) if tenant_id else None
         endpoint = f"{method}:{path}"
 
@@ -72,7 +94,7 @@ class RateLimitMiddleware:
             request_id = str(state.get("request_id") or current_request_id.get() or "")
             retry_after = max(1, math.ceil(decision.retry_after_seconds))
             problem = {
-                "type": "https://api.eas.internal/problems/rate_limit_exceeded",
+                "type": f"{PROBLEM_TYPE_BASE_URI}/rate_limit_exceeded",
                 "title": "Too Many Requests",
                 "status": 429,
                 "detail": (

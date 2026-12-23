@@ -53,8 +53,12 @@ from app.domain.ports import (
 )
 from app.domain.value_objects import AuditContext
 
-# Constant-time dummy Argon2id-shaped string verified when a user is not found
-# so password login timing does not trivially distinguish unknown accounts.
+# Pre-computed Argon2id hash (matches Argon2PasswordHasher defaults) verified whenever a
+# login target is missing/inactive so password timing does not reveal account existence.
+_DUMMY_PASSWORD_HASH = (
+    "$argon2id$v=19$m=65536,t=3,p=2$"
+    "Epr7gkYSjEdjZuO7kvKJZw$n2/qLrfLA8DdOyfZ3YZkksfZAf37D07Bkgm4th/7KqU"
+)
 _DEFAULT_ACCESS_TTL_SECONDS = 15 * 60
 _DEFAULT_REFRESH_TTL_DAYS = 7
 _DEFAULT_RESET_TTL_MINUTES = 30
@@ -96,6 +100,10 @@ class AuthService:
         self._reset_ttl_minutes = password_reset_ttl_minutes
         self._challenge_ttl_seconds = challenge_ttl_seconds
         self._reset_url_template = reset_url_template
+
+    def _verify_dummy_password(self, password: str) -> None:
+        """Run a real hash verification to equalize timing for unknown/inactive accounts."""
+        self._hasher.verify(password, _DUMMY_PASSWORD_HASH)
 
     # ------------------------------------------------------------------
     # Actor & Profile Resolution
@@ -158,11 +166,13 @@ class AuthService:
                 tenant_slug=command.tenant_slug,
             )
             if tenant_id is None:
+                self._verify_dummy_password(command.password)
                 raise AuthenticationError("Invalid email or password")
 
             await uow.set_tenant_context(tenant_id)
             user = await uow.users.get_by_email(tenant_id, command.email)
             if user is None or not user.is_active or user.user_id is None:
+                self._verify_dummy_password(command.password)
                 raise AuthenticationError("Invalid email or password")
 
             if not self._hasher.verify(command.password, user.password_hash):
