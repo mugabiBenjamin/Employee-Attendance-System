@@ -57,7 +57,9 @@ class RefreshTokenCommand:
             self,
             "refresh_token",
             sanitize_required_text(
-                self.refresh_token, field="refresh_token", max_length=512
+                self.refresh_token,
+                field="refresh_token",
+                max_length=512,
             ),
         )
         if self.tenant_slug is not None:
@@ -85,7 +87,9 @@ class LogoutCommand:
                 self,
                 "refresh_token",
                 sanitize_optional_text(
-                    self.refresh_token, field="refresh_token", max_length=512
+                    self.refresh_token,
+                    field="refresh_token",
+                    max_length=512,
                 ),
             )
 
@@ -115,7 +119,9 @@ class PasswordResetConfirmCommand:
 
     def __post_init__(self) -> None:
         cleaned_token = sanitize_required_text(
-            self.token, field="token", max_length=512
+            self.token,
+            field="token",
+            max_length=512,
         )
         if len(self.new_password) < 8 or not self.new_password.strip():
             raise ValidationError(
