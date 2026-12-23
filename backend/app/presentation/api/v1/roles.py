@@ -7,7 +7,7 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 from app.application.dto.organization import (
     _UNSET,
@@ -23,27 +23,24 @@ from app.domain.enums import RoleName
 from app.domain.policies import ActorContext
 from app.presentation.dependencies.auth import extract_audit_context, get_current_actor
 from app.presentation.dependencies.organization import get_role_service
+from app.presentation.validation import OptionalMultilineText, StrictSchema
 
 roles_router = APIRouter(prefix="/roles", tags=["roles"])
 user_roles_router = APIRouter(prefix="/user-roles", tags=["user-roles"])
 
 
-class _StrictSchema(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class CreateRoleRequest(_StrictSchema):
+class CreateRoleRequest(StrictSchema):
     role_name: RoleName
-    description: str | None = Field(default=None, max_length=1000)
+    description: OptionalMultilineText = Field(default=None, max_length=1000)
     permissions: dict[str, bool] = Field(default_factory=dict)
 
 
-class UpdateRoleRequest(_StrictSchema):
-    description: str | None = Field(default=None, max_length=1000)
+class UpdateRoleRequest(StrictSchema):
+    description: OptionalMultilineText = Field(default=None, max_length=1000)
     permissions: dict[str, bool] | None = None
 
 
-class AssignUserRoleRequest(_StrictSchema):
+class AssignUserRoleRequest(StrictSchema):
     user_id: int = Field(ge=1)
     role_id: int = Field(ge=1)
 

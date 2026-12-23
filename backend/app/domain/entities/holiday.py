@@ -7,6 +7,7 @@ from datetime import date, datetime
 from uuid import UUID
 
 from app.domain.exceptions import ValidationError
+from app.domain.sanitization import sanitize_optional_text, sanitize_required_text
 
 
 @dataclass(slots=True)
@@ -28,10 +29,12 @@ class Holiday:
     updated_at: datetime | None = None
 
     def __post_init__(self) -> None:
-        name = self.holiday_name.strip()
-        if not name or len(name) > 100:
-            raise ValidationError("holiday_name must be 1-100 characters", field="holiday_name")
-        self.holiday_name = name
+        self.holiday_name = sanitize_required_text(
+            self.holiday_name, field="holiday_name", max_length=100
+        )
+        self.description = sanitize_optional_text(
+            self.description, field="description", max_length=255, multiline=True
+        )
 
         if self.year == 0:
             self.year = self.holiday_date.year

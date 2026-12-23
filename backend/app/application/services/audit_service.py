@@ -12,6 +12,7 @@ from uuid import UUID
 from app.domain.entities import SystemLog
 from app.domain.enums import SystemAction
 from app.domain.ports import ClockPort, SystemLogRepository
+from app.domain.sanitization import scrub_log_text
 from app.domain.value_objects import AuditContext
 
 _REDACTED_KEYS = frozenset(
@@ -24,7 +25,16 @@ _REDACTED_KEYS = frozenset(
         "refresh_token",
         "token_hash",
         "secret",
+        "client_secret",
+        "api_key",
+        "api_secret",
+        "private_key",
         "public_key",
+        "authorization",
+        "cookie",
+        "set_cookie",
+        "session_id",
+        "passphrase",
     }
 )
 
@@ -35,7 +45,7 @@ def sanitize_audit_payload(payload: Mapping[str, Any] | None) -> dict[str, Any] 
         return None
     sanitized: dict[str, Any] = {}
     for raw_key, value in payload.items():
-        key = str(raw_key)
+        key = scrub_log_text(str(raw_key), max_length=128)
         if key.lower() in _REDACTED_KEYS:
             sanitized[key] = "[REDACTED]"
         else:
@@ -44,8 +54,10 @@ def sanitize_audit_payload(payload: Mapping[str, Any] | None) -> dict[str, Any] 
 
 
 def _serialize_value(value: Any) -> Any:
-    if value is None or isinstance(value, (bool, int, float, str)):
+    if value is None or isinstance(value, (bool, int, float)):
         return value
+    if isinstance(value, str):
+        return scrub_log_text(value)
     if isinstance(value, Enum):
         return value.value
     if isinstance(value, (datetime, date)):
@@ -58,7 +70,7 @@ def _serialize_value(value: Any) -> Any:
         return sanitize_audit_payload(value)
     if isinstance(value, (list, tuple, set, frozenset)):
         return [_serialize_value(item) for item in value]
-    return str(value)
+    return scrub_log_text(str(value))
 
 
 class AuditService:

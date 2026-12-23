@@ -7,7 +7,7 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field
 
 from app.application.dto.organization import (
     _UNSET,
@@ -19,32 +19,35 @@ from app.application.services.organization_service import EmergencyContactServic
 from app.domain.policies import ActorContext
 from app.presentation.dependencies.auth import extract_audit_context, get_current_actor
 from app.presentation.dependencies.organization import get_emergency_contact_service
+from app.presentation.validation import (
+    OptionalMultilineText,
+    OptionalPhoneText,
+    PhoneText,
+    PlainText,
+    StrictSchema,
+)
 
 router = APIRouter(prefix="/emergency-contacts", tags=["emergency-contacts"])
 
 
-class _StrictSchema(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class CreateEmergencyContactRequest(_StrictSchema):
+class CreateEmergencyContactRequest(StrictSchema):
     user_id: int | None = Field(default=None, ge=1)
-    contact_name: str = Field(min_length=1, max_length=255)
-    relationship: str = Field(min_length=1, max_length=100)
-    phone: str = Field(min_length=7, max_length=20)
-    alternate_phone: str | None = Field(default=None, min_length=7, max_length=20)
+    contact_name: PlainText = Field(min_length=1, max_length=255)
+    relationship: PlainText = Field(min_length=1, max_length=100)
+    phone: PhoneText = Field(min_length=7, max_length=20)
+    alternate_phone: OptionalPhoneText = Field(default=None, min_length=7, max_length=20)
     email: EmailStr | None = None
-    address: str | None = Field(default=None, max_length=1000)
+    address: OptionalMultilineText = Field(default=None, max_length=1000)
     is_primary: bool = False
 
 
-class UpdateEmergencyContactRequest(_StrictSchema):
-    contact_name: str | None = Field(default=None, min_length=1, max_length=255)
-    relationship: str | None = Field(default=None, min_length=1, max_length=100)
-    phone: str | None = Field(default=None, min_length=7, max_length=20)
-    alternate_phone: str | None = Field(default=None, min_length=7, max_length=20)
+class UpdateEmergencyContactRequest(StrictSchema):
+    contact_name: PlainText | None = Field(default=None, min_length=1, max_length=255)
+    relationship: PlainText | None = Field(default=None, min_length=1, max_length=100)
+    phone: PhoneText | None = Field(default=None, min_length=7, max_length=20)
+    alternate_phone: OptionalPhoneText = Field(default=None, min_length=7, max_length=20)
     email: EmailStr | None = None
-    address: str | None = Field(default=None, max_length=1000)
+    address: OptionalMultilineText = Field(default=None, max_length=1000)
     is_primary: bool | None = None
 
 

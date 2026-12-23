@@ -18,6 +18,11 @@ from app.domain.enums import (
     ShiftType,
 )
 from app.domain.exceptions import ValidationError
+from app.domain.sanitization import (
+    sanitize_optional_http_url,
+    sanitize_optional_text,
+    sanitize_required_text,
+)
 from app.domain.value_objects import DateRange, ShiftWindow
 
 _UNSET: Any = object()
@@ -38,10 +43,13 @@ class CreateShiftPatternCommand:
     is_overnight: bool = False
 
     def __post_init__(self) -> None:
-        name = self.pattern_name.strip()
-        if not name or len(name) > 100:
-            raise ValidationError("pattern_name must be 1-100 characters", field="pattern_name")
-        object.__setattr__(self, "pattern_name", name)
+        object.__setattr__(
+            self,
+            "pattern_name",
+            sanitize_required_text(
+                self.pattern_name, field="pattern_name", max_length=100
+            ),
+        )
         _ = ShiftWindow(
             start_time=self.start_time,
             end_time=self.end_time,
@@ -58,6 +66,16 @@ class UpdateShiftPatternCommand:
     end_time: time | None = None
     break_duration: int | None = None
     is_overnight: bool | None = None
+
+    def __post_init__(self) -> None:
+        if self.pattern_name is not None:
+            object.__setattr__(
+                self,
+                "pattern_name",
+                sanitize_required_text(
+                    self.pattern_name, field="pattern_name", max_length=100
+                ),
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,10 +143,18 @@ class CreateHolidayCommand:
     department_id: int | None = None
 
     def __post_init__(self) -> None:
-        name = self.holiday_name.strip()
-        if not name or len(name) > 100:
-            raise ValidationError("holiday_name must be 1-100 characters", field="holiday_name")
-        object.__setattr__(self, "holiday_name", name)
+        object.__setattr__(
+            self,
+            "holiday_name",
+            sanitize_required_text(self.holiday_name, field="holiday_name", max_length=100),
+        )
+        object.__setattr__(
+            self,
+            "description",
+            sanitize_optional_text(
+                self.description, field="description", max_length=255, multiline=True
+            ),
+        )
         if not self.applies_to_all and self.department_id is None:
             raise ValidationError(
                 "department_id is required when applies_to_all is False",
@@ -144,6 +170,24 @@ class UpdateHolidayCommand:
     is_recurring: bool | None = None
     applies_to_all: bool | None = None
     department_id: int | None = _UNSET
+
+    def __post_init__(self) -> None:
+        if self.holiday_name is not None:
+            object.__setattr__(
+                self,
+                "holiday_name",
+                sanitize_required_text(
+                    self.holiday_name, field="holiday_name", max_length=100
+                ),
+            )
+        if self.description is not _UNSET:
+            object.__setattr__(
+                self,
+                "description",
+                sanitize_optional_text(
+                    self.description, field="description", max_length=255, multiline=True
+                ),
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,11 +223,11 @@ class ClockCommand:
             raise ValidationError("action must be 'clock_in' or 'clock_out'", field="action")
         if self.break_duration is not None and self.break_duration < 0:
             raise ValidationError("break_duration cannot be negative", field="break_duration")
-        if self.location is not None:
-            cleaned = self.location.strip()
-            if len(cleaned) > 255:
-                raise ValidationError("location cannot exceed 255 characters", field="location")
-            object.__setattr__(self, "location", cleaned or None)
+        object.__setattr__(
+            self,
+            "location",
+            sanitize_optional_text(self.location, field="location", max_length=255),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -231,10 +275,13 @@ class CreateTimeCorrectionCommand:
     submit: bool = True
 
     def __post_init__(self) -> None:
-        cleaned = self.reason.strip()
-        if not cleaned:
-            raise ValidationError("reason cannot be empty", field="reason")
-        object.__setattr__(self, "reason", cleaned)
+        object.__setattr__(
+            self,
+            "reason",
+            sanitize_required_text(
+                self.reason, field="reason", max_length=2000, multiline=True
+            ),
+        )
         if self.corrected_clock_in is None and self.corrected_clock_out is None:
             raise ValidationError(
                 "At least one of corrected_clock_in or corrected_clock_out is required",
@@ -256,6 +303,16 @@ class UpdateTimeCorrectionCommand:
     reason: str | None = None
     corrected_clock_in: datetime | None = _UNSET
     corrected_clock_out: datetime | None = _UNSET
+
+    def __post_init__(self) -> None:
+        if self.reason is not None:
+            object.__setattr__(
+                self,
+                "reason",
+                sanitize_required_text(
+                    self.reason, field="reason", max_length=2000, multiline=True
+                ),
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -291,6 +348,13 @@ class CreateOvertimeCommand:
     user_id: int | None = None
 
     def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "description",
+            sanitize_optional_text(
+                self.description, field="description", max_length=255, multiline=True
+            ),
+        )
         if self.overtime_hours <= Decimal("0"):
             raise ValidationError("overtime_hours must be > 0", field="overtime_hours")
         if self.overtime_rate <= Decimal("0"):
@@ -304,6 +368,14 @@ class UpdateOvertimeCommand:
     description: str | None = _UNSET
 
     def __post_init__(self) -> None:
+        if self.description is not _UNSET:
+            object.__setattr__(
+                self,
+                "description",
+                sanitize_optional_text(
+                    self.description, field="description", max_length=255, multiline=True
+                ),
+            )
         if self.overtime_hours is not None and self.overtime_hours <= Decimal("0"):
             raise ValidationError("overtime_hours must be > 0", field="overtime_hours")
         if self.overtime_rate is not None and self.overtime_rate <= Decimal("0"):
@@ -314,6 +386,15 @@ class UpdateOvertimeCommand:
 class ApproveOvertimeCommand:
     approved: bool = True
     comments: str | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "comments",
+            sanitize_optional_text(
+                self.comments, field="comments", max_length=255, multiline=True
+            ),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -458,6 +539,20 @@ class CreateLeaveRequestCommand:
 
     def __post_init__(self) -> None:
         _ = DateRange(start_date=self.start_date, end_date=self.end_date)
+        object.__setattr__(
+            self,
+            "reason",
+            sanitize_optional_text(
+                self.reason, field="reason", max_length=2000, multiline=True
+            ),
+        )
+        object.__setattr__(
+            self,
+            "attachment_url",
+            sanitize_optional_http_url(
+                self.attachment_url, field="attachment_url", max_length=500
+            ),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -467,11 +562,38 @@ class UpdateLeaveRequestCommand:
     reason: str | None = _UNSET
     attachment_url: str | None = _UNSET
 
+    def __post_init__(self) -> None:
+        if self.reason is not _UNSET:
+            object.__setattr__(
+                self,
+                "reason",
+                sanitize_optional_text(
+                    self.reason, field="reason", max_length=2000, multiline=True
+                ),
+            )
+        if self.attachment_url is not _UNSET:
+            object.__setattr__(
+                self,
+                "attachment_url",
+                sanitize_optional_http_url(
+                    self.attachment_url, field="attachment_url", max_length=500
+                ),
+            )
+
 
 @dataclass(frozen=True, slots=True)
 class ApproveLeaveRequestCommand:
     approved: bool = True
     comments: str | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "comments",
+            sanitize_optional_text(
+                self.comments, field="comments", max_length=2000, multiline=True
+            ),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -522,11 +644,30 @@ class WorkflowDecisionCommand:
     approved: bool = True
     comments: str | None = None
 
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "comments",
+            sanitize_optional_text(
+                self.comments, field="comments", max_length=2000, multiline=True
+            ),
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class UpdateWorkflowStepCommand:
     approver_id: int | None = None
     comments: str | None = _UNSET
+
+    def __post_init__(self) -> None:
+        if self.comments is not _UNSET:
+            object.__setattr__(
+                self,
+                "comments",
+                sanitize_optional_text(
+                    self.comments, field="comments", max_length=2000, multiline=True
+                ),
+            )
 
 
 @dataclass(frozen=True, slots=True)

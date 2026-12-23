@@ -9,6 +9,7 @@ from uuid import UUID
 
 from app.domain.enums import SystemAction
 from app.domain.exceptions import ValidationError
+from app.domain.sanitization import sanitize_optional_text, scrub_header_text
 
 
 @dataclass(slots=True)
@@ -31,9 +32,23 @@ class SystemLog:
     deleted_at: datetime | None = None
 
     def __post_init__(self) -> None:
-        if self.table_affected is not None and len(self.table_affected) > 50:
-            raise ValidationError(
-                "table_affected cannot exceed 50 characters", field="table_affected"
+        if self.table_affected is not None:
+            self.table_affected = sanitize_optional_text(
+                self.table_affected, field="table_affected", max_length=50
+            )
+        if isinstance(self.record_id, str):
+            self.record_id = sanitize_optional_text(
+                self.record_id, field="record_id", max_length=255
+            )
+        if self.ip_address is not None:
+            self.ip_address = sanitize_optional_text(
+                self.ip_address, field="ip_address", max_length=64
+            )
+        if self.user_agent is not None:
+            self.user_agent = scrub_header_text(self.user_agent, max_length=255)
+        if self.request_id is not None:
+            self.request_id = sanitize_optional_text(
+                self.request_id, field="request_id", max_length=64
             )
         if self.deleted_at is not None and self.is_active:
             raise ValidationError(

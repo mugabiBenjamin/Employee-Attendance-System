@@ -7,7 +7,7 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 from app.application.dto.organization import (
     _UNSET,
@@ -19,15 +19,12 @@ from app.application.services.organization_service import HierarchyService
 from app.domain.policies import ActorContext
 from app.presentation.dependencies.auth import extract_audit_context, get_current_actor
 from app.presentation.dependencies.organization import get_hierarchy_service
+from app.presentation.validation import StrictSchema
 
 router = APIRouter(prefix="/employee-hierarchy", tags=["employee-hierarchy"])
 
 
-class _StrictSchema(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class CreateHierarchyRequest(_StrictSchema):
+class CreateHierarchyRequest(StrictSchema):
     employee_id: int = Field(ge=1)
     supervisor_id: int = Field(ge=1)
     level: int = Field(default=1, ge=1, le=10)
@@ -35,7 +32,7 @@ class CreateHierarchyRequest(_StrictSchema):
     effective_to: date | None = None
 
 
-class UpdateHierarchyRequest(_StrictSchema):
+class UpdateHierarchyRequest(StrictSchema):
     supervisor_id: int | None = Field(default=None, ge=1)
     level: int | None = Field(default=None, ge=1, le=10)
     effective_to: date | None = None

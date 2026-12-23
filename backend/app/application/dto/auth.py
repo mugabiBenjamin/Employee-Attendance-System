@@ -13,16 +13,18 @@ from uuid import UUID
 
 from app.domain.enums import Permission, RoleName
 from app.domain.exceptions import ValidationError
+from app.domain.sanitization import sanitize_optional_text, sanitize_required_text
 from app.domain.value_objects import Email
 
 
 def _require_tenant_locator(tenant_id: UUID | None, tenant_slug: str | None) -> str | None:
-    if tenant_id is None and (tenant_slug is None or not tenant_slug.strip()):
+    cleaned_slug = sanitize_optional_text(tenant_slug, field="tenant_slug", max_length=100)
+    if tenant_id is None and cleaned_slug is None:
         raise ValidationError(
             "Either tenant_id or tenant_slug must be provided",
             field="tenant_slug",
         )
-    return tenant_slug.strip().lower() if tenant_slug is not None and tenant_slug.strip() else None
+    return cleaned_slug.lower() if cleaned_slug is not None else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,13 +53,23 @@ class RefreshTokenCommand:
     tenant_slug: str | None = None
 
     def __post_init__(self) -> None:
-        cleaned = self.refresh_token.strip()
-        if not cleaned:
-            raise ValidationError("Refresh token cannot be empty", field="refresh_token")
-        object.__setattr__(self, "refresh_token", cleaned)
+        object.__setattr__(
+            self,
+            "refresh_token",
+            sanitize_required_text(
+                self.refresh_token, field="refresh_token", max_length=512
+            ),
+        )
         if self.tenant_slug is not None:
-            stripped = self.tenant_slug.strip().lower()
-            object.__setattr__(self, "tenant_slug", stripped or None)
+            object.__setattr__(
+                self,
+                "tenant_slug",
+                sanitize_optional_text(
+                    self.tenant_slug, field="tenant_slug", max_length=100
+                ),
+            )
+            if self.tenant_slug is not None:
+                object.__setattr__(self, "tenant_slug", self.tenant_slug.lower())
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,8 +81,13 @@ class LogoutCommand:
 
     def __post_init__(self) -> None:
         if self.refresh_token is not None:
-            stripped = self.refresh_token.strip()
-            object.__setattr__(self, "refresh_token", stripped or None)
+            object.__setattr__(
+                self,
+                "refresh_token",
+                sanitize_optional_text(
+                    self.refresh_token, field="refresh_token", max_length=512
+                ),
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,18 +114,19 @@ class PasswordResetConfirmCommand:
     tenant_slug: str | None = None
 
     def __post_init__(self) -> None:
-        cleaned_token = self.token.strip()
-        if not cleaned_token:
-            raise ValidationError("Reset token cannot be empty", field="token")
+        cleaned_token = sanitize_required_text(
+            self.token, field="token", max_length=512
+        )
         if len(self.new_password) < 8 or not self.new_password.strip():
             raise ValidationError(
                 "New password must be at least 8 non-whitespace characters",
                 field="new_password",
             )
         object.__setattr__(self, "token", cleaned_token)
-        if self.tenant_slug is not None:
-            stripped = self.tenant_slug.strip().lower()
-            object.__setattr__(self, "tenant_slug", stripped or None)
+        cleaned_slug = sanitize_optional_text(
+            self.tenant_slug, field="tenant_slug", max_length=100
+        )
+        object.__setattr__(self, "tenant_slug", cleaned_slug.lower() if cleaned_slug else None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,10 +142,11 @@ class PasskeyRegistrationVerifyCommand:
         if isinstance(self.credential_json, dict) and not self.credential_json:
             raise ValidationError("credential_json cannot be empty", field="credential_json")
         if self.nickname is not None:
-            cleaned = self.nickname.strip()
-            if len(cleaned) > 128:
-                raise ValidationError("nickname cannot exceed 128 characters", field="nickname")
-            object.__setattr__(self, "nickname", cleaned or None)
+            object.__setattr__(
+                self,
+                "nickname",
+                sanitize_optional_text(self.nickname, field="nickname", max_length=128),
+            )
 
 
 @dataclass(frozen=True, slots=True)

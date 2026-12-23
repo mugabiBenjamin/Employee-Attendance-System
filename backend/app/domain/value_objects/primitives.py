@@ -14,8 +14,12 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from uuid import UUID, uuid4
 
 from app.domain.exceptions import ValidationError
+from app.domain.sanitization import (
+    sanitize_email_address,
+    sanitize_optional_text,
+    scrub_header_text,
+)
 
-_EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _PHONE_ALLOWED_PATTERN = re.compile(r"^\+?[0-9][0-9\s\-\(\)]{6,24}$")
 _CURRENCY_PATTERN = re.compile(r"^[A-Z]{3}$")
 _IDEMPOTENCY_KEY_PATTERN = re.compile(r"^[A-Za-z0-9_\-:.]{1,128}$")
@@ -62,11 +66,7 @@ class Email:
     value: str
 
     def __post_init__(self) -> None:
-        if not isinstance(self.value, str):
-            raise ValidationError("Email must be a string", field="email")
-        normalized = self.value.strip().lower()
-        if not normalized or len(normalized) > 255 or not _EMAIL_PATTERN.match(normalized):
-            raise ValidationError(f"Invalid email address: {self.value!r}", field="email")
+        normalized = sanitize_email_address(self.value, field="email")
         object.__setattr__(self, "value", normalized)
 
     @property
@@ -328,20 +328,20 @@ class AuditContext:
         if self.tenant_id is not None and not isinstance(self.tenant_id, UUID):
             raise ValidationError("AuditContext.tenant_id must be a UUID", field="tenant_id")
         if self.request_id is not None:
-            stripped_req = self.request_id.strip()
-            if len(stripped_req) > 64:
-                raise ValidationError("request_id cannot exceed 64 characters", field="request_id")
-            object.__setattr__(self, "request_id", stripped_req or None)
+            object.__setattr__(
+                self,
+                "request_id",
+                sanitize_optional_text(self.request_id, field="request_id", max_length=64),
+            )
         if self.ip_address is not None:
-            stripped_ip = self.ip_address.strip()
-            if len(stripped_ip) > 64:
-                raise ValidationError("ip_address cannot exceed 64 characters", field="ip_address")
-            object.__setattr__(self, "ip_address", stripped_ip or None)
+            object.__setattr__(
+                self,
+                "ip_address",
+                sanitize_optional_text(self.ip_address, field="ip_address", max_length=64),
+            )
         if self.user_agent is not None:
-            stripped_ua = self.user_agent.strip()
-            if len(stripped_ua) > 255:
-                raise ValidationError("user_agent cannot exceed 255 characters", field="user_agent")
-            object.__setattr__(self, "user_agent", stripped_ua or None)
+            scrubbed_ua = scrub_header_text(self.user_agent, max_length=255)
+            object.__setattr__(self, "user_agent", scrubbed_ua)
 
     @classmethod
     def from_request(
@@ -353,10 +353,8 @@ class AuditContext:
         ip_address: str | None = None,
         user_agent: str | None = None,
     ) -> AuditContext:
-        """Create an :class:`AuditContext`, safely truncating long User-Agent headers."""
-        truncated_ua = (
-            user_agent.strip()[:255] if isinstance(user_agent, str) and user_agent.strip() else None
-        )
+        """Create an :class:`AuditContext`, safely scrubbing/truncating long User-Agent headers."""
+        truncated_ua = scrub_header_text(user_agent, max_length=255) if user_agent else None
         return cls(
             tenant_id=tenant_id,
             user_id=user_id,

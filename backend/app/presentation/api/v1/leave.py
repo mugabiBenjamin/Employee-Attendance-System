@@ -8,7 +8,7 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 from app.application.dto.workforce import (
     _UNSET,
@@ -32,6 +32,7 @@ from app.domain.enums import EmployeeType, LeaveRequestStatus, LeaveType
 from app.domain.policies import ActorContext
 from app.presentation.dependencies.auth import extract_audit_context, get_current_actor
 from app.presentation.dependencies.workforce import get_leave_service
+from app.presentation.validation import OptionalHttpUrlText, OptionalMultilineText, StrictSchema
 
 leave_policies_router = APIRouter(prefix="/leave-policies", tags=["leave-policies"])
 leave_balances_router = APIRouter(prefix="/leave-balances", tags=["leave-balances"])
@@ -41,11 +42,7 @@ leave_workflow_router = APIRouter(
 )
 
 
-class _StrictSchema(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class CreateLeavePolicyRequest(_StrictSchema):
+class CreateLeavePolicyRequest(StrictSchema):
     employee_type: EmployeeType
     leave_type: LeaveType
     annual_allocation: int = Field(ge=0)
@@ -58,7 +55,7 @@ class CreateLeavePolicyRequest(_StrictSchema):
     effective_to: date | None = None
 
 
-class UpdateLeavePolicyRequest(_StrictSchema):
+class UpdateLeavePolicyRequest(StrictSchema):
     version: int = Field(ge=1)
     annual_allocation: int | None = Field(default=None, ge=0)
     carry_forward_limit: int | None = Field(default=None, ge=0)
@@ -69,7 +66,7 @@ class UpdateLeavePolicyRequest(_StrictSchema):
     effective_to: date | None = None
 
 
-class UpdateLeaveBalanceRequest(_StrictSchema):
+class UpdateLeaveBalanceRequest(StrictSchema):
     version: int = Field(ge=1)
     year: int | None = Field(default=None, ge=2020, le=2050)
     allocated_days: Decimal | None = Field(default=None, ge=0)
@@ -77,47 +74,47 @@ class UpdateLeaveBalanceRequest(_StrictSchema):
     carried_forward: Decimal | None = Field(default=None, ge=0)
 
 
-class CreateLeaveRequestBody(_StrictSchema):
+class CreateLeaveRequestBody(StrictSchema):
     leave_type: LeaveType
     start_date: date
     end_date: date
-    reason: str | None = Field(default=None, max_length=2000)
-    attachment_url: str | None = Field(default=None, max_length=500)
+    reason: OptionalMultilineText = Field(default=None, max_length=2000)
+    attachment_url: OptionalHttpUrlText = Field(default=None, max_length=500)
     user_id: int | None = Field(default=None, ge=1)
     submit: bool = True
 
 
-class UpdateLeaveRequestBody(_StrictSchema):
+class UpdateLeaveRequestBody(StrictSchema):
     start_date: date | None = None
     end_date: date | None = None
-    reason: str | None = Field(default=None, max_length=2000)
-    attachment_url: str | None = Field(default=None, max_length=500)
+    reason: OptionalMultilineText = Field(default=None, max_length=2000)
+    attachment_url: OptionalHttpUrlText = Field(default=None, max_length=500)
 
 
-class ApproveLeaveRequestBody(_StrictSchema):
+class ApproveLeaveRequestBody(StrictSchema):
     approved: bool = True
-    comments: str | None = Field(default=None, max_length=2000)
+    comments: OptionalMultilineText = Field(default=None, max_length=2000)
 
 
-class WorkflowStepBody(_StrictSchema):
+class WorkflowStepBody(StrictSchema):
     approver_id: int = Field(ge=1)
     level: int = Field(ge=1, le=5)
 
 
-class DefineWorkflowStepsRequest(_StrictSchema):
+class DefineWorkflowStepsRequest(StrictSchema):
     leave_id: int = Field(ge=1)
     steps: list[WorkflowStepBody] = Field(min_length=1, max_length=5)
 
 
-class WorkflowApproveRequest(_StrictSchema):
+class WorkflowApproveRequest(StrictSchema):
     leave_id: int = Field(ge=1)
     approved: bool = True
-    comments: str | None = Field(default=None, max_length=2000)
+    comments: OptionalMultilineText = Field(default=None, max_length=2000)
 
 
-class UpdateWorkflowStepRequest(_StrictSchema):
+class UpdateWorkflowStepRequest(StrictSchema):
     approver_id: int | None = Field(default=None, ge=1)
-    comments: str | None = Field(default=None, max_length=2000)
+    comments: OptionalMultilineText = Field(default=None, max_length=2000)
 
 
 class LeavePolicyResponse(BaseModel):

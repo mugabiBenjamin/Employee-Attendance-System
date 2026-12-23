@@ -9,6 +9,7 @@ from uuid import UUID
 
 from app.domain.enums import AttendanceStatus, CorrectionStatus, OvertimeStatus
 from app.domain.exceptions import BusinessRuleViolationError, ValidationError
+from app.domain.sanitization import sanitize_optional_text, sanitize_required_text
 
 _TWO_DP = Decimal("0.01")
 
@@ -35,6 +36,7 @@ class AttendanceRecord:
     updated_at: datetime | None = None
 
     def __post_init__(self) -> None:
+        self.location = sanitize_optional_text(self.location, field="location", max_length=255)
         if self.break_duration < 0:
             raise ValidationError("break_duration cannot be negative", field="break_duration")
         if self.clock_out_time is not None and self.clock_out_time <= self.clock_in_time:
@@ -140,10 +142,9 @@ class TimeCorrection:
     updated_at: datetime | None = None
 
     def __post_init__(self) -> None:
-        cleaned_reason = self.reason.strip()
-        if not cleaned_reason:
-            raise ValidationError("Time correction reason cannot be empty", field="reason")
-        self.reason = cleaned_reason
+        self.reason = sanitize_required_text(
+            self.reason, field="reason", max_length=2000, multiline=True
+        )
         if self.corrected_clock_in is None and self.corrected_clock_out is None:
             raise ValidationError(
                 "At least one of corrected_clock_in or corrected_clock_out must be provided",
@@ -222,6 +223,12 @@ class OvertimeRecord:
     updated_at: datetime | None = None
 
     def __post_init__(self) -> None:
+        self.description = sanitize_optional_text(
+            self.description, field="description", max_length=255, multiline=True
+        )
+        self.comments = sanitize_optional_text(
+            self.comments, field="comments", max_length=255, multiline=True
+        )
         if self.overtime_hours <= Decimal("0"):
             raise ValidationError(
                 "overtime_hours must be greater than zero", field="overtime_hours"
@@ -260,7 +267,9 @@ class OvertimeRecord:
         self.approved_by = approver_id
         self.approved_at = now
         if comments is not None:
-            self.comments = comments
+            self.comments = sanitize_optional_text(
+                comments, field="comments", max_length=255, multiline=True
+            )
         self.updated_at = now
 
     def reject(self, approver_id: int, now: datetime, comments: str | None = None) -> None:
@@ -275,5 +284,7 @@ class OvertimeRecord:
         self.approved_by = approver_id
         self.approved_at = now
         if comments is not None:
-            self.comments = comments
+            self.comments = sanitize_optional_text(
+                comments, field="comments", max_length=255, multiline=True
+            )
         self.updated_at = now

@@ -13,6 +13,7 @@ from app.domain.exceptions import (
     OptimisticLockError,
     ValidationError,
 )
+from app.domain.sanitization import sanitize_optional_http_url, sanitize_optional_text
 from app.domain.value_objects import DateRange
 
 
@@ -177,6 +178,15 @@ class LeaveRequest:
 
     def __post_init__(self) -> None:
         _ = self.date_range
+        self.reason = sanitize_optional_text(
+            self.reason, field="reason", max_length=2000, multiline=True
+        )
+        self.comments = sanitize_optional_text(
+            self.comments, field="comments", max_length=2000, multiline=True
+        )
+        self.attachment_url = sanitize_optional_http_url(
+            self.attachment_url, field="attachment_url", max_length=500
+        )
         if self.days_requested <= 0:
             raise ValidationError(
                 "days_requested must be greater than zero", field="days_requested"
@@ -212,7 +222,9 @@ class LeaveRequest:
         self.approved_by = approver_id
         self.approved_at = now
         if comments is not None:
-            self.comments = comments
+            self.comments = sanitize_optional_text(
+                comments, field="comments", max_length=2000, multiline=True
+            )
         self.updated_at = now
 
     def reject(self, approver_id: int, now: datetime, comments: str | None = None) -> None:
@@ -227,7 +239,9 @@ class LeaveRequest:
         self.approved_by = approver_id
         self.approved_at = now
         if comments is not None:
-            self.comments = comments
+            self.comments = sanitize_optional_text(
+                comments, field="comments", max_length=2000, multiline=True
+            )
         self.updated_at = now
 
     def cancel(self, now: datetime) -> None:
@@ -262,6 +276,9 @@ class LeaveApprovalWorkflow:
     updated_at: datetime | None = None
 
     def __post_init__(self) -> None:
+        self.comments = sanitize_optional_text(
+            self.comments, field="comments", max_length=2000, multiline=True
+        )
         if not (1 <= self.level <= 5):
             raise ValidationError("Approval workflow level must be between 1 and 5", field="level")
         if self.deleted_at is not None and self.is_active:
@@ -278,7 +295,9 @@ class LeaveApprovalWorkflow:
         self.status = LeaveRequestStatus.APPROVED
         self.action_taken_at = now
         if comments is not None:
-            self.comments = comments
+            self.comments = sanitize_optional_text(
+                comments, field="comments", max_length=2000, multiline=True
+            )
         self.updated_at = now
 
     def reject(self, now: datetime, comments: str | None = None) -> None:
@@ -290,5 +309,7 @@ class LeaveApprovalWorkflow:
         self.status = LeaveRequestStatus.REJECTED
         self.action_taken_at = now
         if comments is not None:
-            self.comments = comments
+            self.comments = sanitize_optional_text(
+                comments, field="comments", max_length=2000, multiline=True
+            )
         self.updated_at = now

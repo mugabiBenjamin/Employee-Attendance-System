@@ -10,6 +10,7 @@ import aiosmtplib
 
 from app.domain.exceptions import ExternalServiceError
 from app.domain.ports.mailer import EmailMessage, MailerPort
+from app.domain.sanitization import sanitize_email_address, sanitize_required_text
 from app.infrastructure.config.settings import Settings
 from app.infrastructure.resilience.circuit_breaker import CircuitBreaker
 from app.infrastructure.resilience.retry import retry_with_backoff
@@ -89,11 +90,15 @@ class SmtpMailer:
 
     def _build_mime(self, message: EmailMessage) -> MimeEmailMessage:
         mime = MimeEmailMessage()
-        mime["From"] = self._sender
-        mime["To"] = ", ".join(message.to)
-        mime["Subject"] = message.subject
+        mime["From"] = sanitize_email_address(self._sender, field="sender")
+        mime["To"] = ", ".join(
+            sanitize_email_address(recipient, field="to") for recipient in message.to
+        )
+        mime["Subject"] = sanitize_required_text(
+            message.subject, field="subject", max_length=998
+        )
         if message.reply_to:
-            mime["Reply-To"] = message.reply_to
+            mime["Reply-To"] = sanitize_email_address(message.reply_to, field="reply_to")
         mime.set_content(message.text_body)
         if message.html_body:
             mime.add_alternative(message.html_body, subtype="html")

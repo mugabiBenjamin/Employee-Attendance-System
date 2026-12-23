@@ -15,12 +15,14 @@ from uuid import UUID
 
 from app.application.jobs.job_runner import InProcessJobRunner
 from app.domain.entities import AttendanceSummary
+from app.domain.exceptions import ValidationError
 from app.domain.ports import (
     EmailMessage,
     MailerPort,
     PdfRendererPort,
     WorkforceUnitOfWork,
 )
+from app.domain.sanitization import neutralize_csv_formula, scrub_header_text
 
 JOB_EXPORT_ATTENDANCE_CSV = "reports.export_attendance_csv"
 JOB_EXPORT_ATTENDANCE_PDF = "reports.export_attendance_pdf"
@@ -41,6 +43,13 @@ _CSV_HEADERS = (
 )
 
 
+def _require_string_payload(payload: dict[str, Any], field: str) -> str:
+    value = payload.get(field)
+    if not isinstance(value, str):
+        raise ValidationError(f"{field} must be a string", field=field)
+    return value
+
+
 def _summary_to_row(item: AttendanceSummary) -> list[str]:
     return [
         item.attendance_summary_date.isoformat(),
@@ -57,12 +66,16 @@ def _summary_to_row(item: AttendanceSummary) -> list[str]:
 
 
 def render_attendance_csv(records: Sequence[AttendanceSummary]) -> bytes:
-    """Serialize attendance summary rows into UTF-8 RFC-4180 CSV bytes."""
+    """Serialize attendance summary rows into UTF-8 RFC-4180 CSV bytes.
+
+    String cells are guarded against spreadsheet formula injection by prefixing
+    cells that begin with formula-trigger characters (``=``, ``+``, ``-``, ``@``).
+    """
     buf = io.StringIO()
     writer = csv.writer(buf, lineterminator="\n")
     writer.writerow(_CSV_HEADERS)
     for item in records:
-        writer.writerow(_summary_to_row(item))
+        writer.writerow([neutralize_csv_formula(cell) for cell in _summary_to_row(item)])
     return buf.getvalue().encode("utf-8")
 
 
@@ -140,10 +153,11 @@ def render_attendance_pdf(
     pdf_renderer: PdfRendererPort | None = None,
 ) -> bytes:
     """Render attendance summary rows into PDF bytes via ReportLab port or stdlib fallback."""
+    safe_title = scrub_header_text(title, max_length=200) or "Attendance Summary Report"
     rows = [_summary_to_row(item) for item in records]
     if pdf_renderer is not None:
-        return pdf_renderer.render_table_pdf(title=title, headers=_CSV_HEADERS, rows=rows)
-    return _render_stdlib_pdf(title=title, headers=_CSV_HEADERS, rows=rows)
+        return pdf_renderer.render_table_pdf(title=safe_title, headers=_CSV_HEADERS, rows=rows)
+    return _render_stdlib_pdf(title=safe_title, headers=_CSV_HEADERS, rows=rows)
 
 
 class ReportJobHandlers:
@@ -179,15 +193,29 @@ class ReportJobHandlers:
     async def send_email(self, payload: dict[str, Any]) -> dict[str, Any]:
         if self._mailer is None:
             return {"sent": False, "reason": "mailer_not_configured"}
-        raw_to = payload["to"]
-        recipients = (raw_to,) if isinstance(raw_to, str) else tuple(str(x) for x in raw_to)
+        raw_to = payload.get("to")
+        recipients: tuple[str, ...]
+        if isinstance(raw_to, str):
+            recipients = (raw_to,)
+        elif isinstance(raw_to, (list, tuple, set, frozenset)):
+            recipients = tuple(str(x) for x in raw_to)
+        else:
+            raise ValidationError("to must be a string or sequence of email addresses", field="to")
+        subject = _require_string_payload(payload, "subject")
+        text_body = _require_string_payload(payload, "text_body")
+        html_value = payload.get("html_body")
+        if html_value is not None and not isinstance(html_value, str):
+            raise ValidationError("html_body must be a string", field="html_body")
+        reply_value = payload.get("reply_to")
+        if reply_value is not None and not isinstance(reply_value, str):
+            raise ValidationError("reply_to must be a string", field="reply_to")
         await self._mailer.send(
             EmailMessage(
                 to=recipients,
-                subject=str(payload["subject"]),
-                text_body=str(payload["text_body"]),
-                html_body=str(payload["html_body"]) if payload.get("html_body") else None,
-                reply_to=str(payload["reply_to"]) if payload.get("reply_to") else None,
+                subject=subject,
+                text_body=text_body,
+                html_body=html_value or None,
+                reply_to=reply_value or None,
             )
         )
         return {"sent": True, "recipients": len(recipients)}

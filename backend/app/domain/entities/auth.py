@@ -7,6 +7,7 @@ from datetime import datetime
 from uuid import UUID
 
 from app.domain.exceptions import AuthenticationError, BusinessRuleViolationError, ValidationError
+from app.domain.sanitization import sanitize_optional_text, scrub_header_text
 
 
 @dataclass(slots=True)
@@ -30,6 +31,8 @@ class RefreshToken:
             raise ValidationError(
                 "token_hash must be a valid cryptographic digest", field="token_hash"
             )
+        if self.user_agent is not None:
+            self.user_agent = scrub_header_text(self.user_agent, max_length=255)
 
     @property
     def is_revoked(self) -> bool:
@@ -114,6 +117,9 @@ class WebAuthnCredential:
     updated_at: datetime | None = None
 
     def __post_init__(self) -> None:
+        self.nickname = sanitize_optional_text(
+            self.nickname, field="nickname", max_length=128
+        )
         if not self.webauthn_credential_id:
             raise ValidationError(
                 "webauthn_credential_id cannot be empty", field="webauthn_credential_id"

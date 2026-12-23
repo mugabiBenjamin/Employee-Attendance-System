@@ -9,6 +9,7 @@ from uuid import UUID
 
 from app.domain.enums import EmployeeType
 from app.domain.exceptions import ValidationError
+from app.domain.sanitization import sanitize_optional_text, sanitize_required_text
 from app.domain.value_objects import Email, PhoneNumber
 
 
@@ -39,14 +40,15 @@ class User:
     def __post_init__(self) -> None:
         self.email = Email(self.email).value
 
-        first = self.first_name.strip()
-        last = self.last_name.strip()
-        if not first or len(first) > 100:
-            raise ValidationError("first_name must be 1-100 characters", field="first_name")
-        if not last or len(last) > 100:
-            raise ValidationError("last_name must be 1-100 characters", field="last_name")
-        self.first_name = first
-        self.last_name = last
+        self.first_name = sanitize_required_text(
+            self.first_name, field="first_name", max_length=100
+        )
+        self.last_name = sanitize_required_text(
+            self.last_name, field="last_name", max_length=100
+        )
+        self.job_title = sanitize_optional_text(
+            self.job_title, field="job_title", max_length=100
+        )
 
         if not self.password_hash:
             raise ValidationError("password_hash cannot be empty", field="password_hash")

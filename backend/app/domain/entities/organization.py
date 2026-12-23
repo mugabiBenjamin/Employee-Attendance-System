@@ -8,6 +8,10 @@ from decimal import Decimal
 from uuid import UUID
 
 from app.domain.exceptions import ValidationError
+from app.domain.sanitization import (
+    sanitize_optional_text,
+    sanitize_required_text,
+)
 from app.domain.value_objects import Email, PhoneNumber
 
 
@@ -28,12 +32,15 @@ class Department:
     updated_at: datetime | None = None
 
     def __post_init__(self) -> None:
-        name = self.department_name.strip()
-        if not name or len(name) > 100:
-            raise ValidationError(
-                "department_name must be 1-100 non-empty characters", field="department_name"
-            )
-        self.department_name = name
+        self.department_name = sanitize_required_text(
+            self.department_name, field="department_name", max_length=100
+        )
+        self.description = sanitize_optional_text(
+            self.description, field="description", max_length=2000, multiline=True
+        )
+        self.location = sanitize_optional_text(
+            self.location, field="location", max_length=255
+        )
         if self.budget is not None and self.budget < Decimal("0"):
             raise ValidationError("Department budget cannot be negative", field="budget")
         if self.deleted_at is not None and self.is_active:
@@ -123,14 +130,15 @@ class EmergencyContact:
     updated_at: datetime | None = None
 
     def __post_init__(self) -> None:
-        name = self.contact_name.strip()
-        rel = self.relationship.strip()
-        if not name or len(name) > 255:
-            raise ValidationError("contact_name must be 1-255 characters", field="contact_name")
-        if not rel or len(rel) > 100:
-            raise ValidationError("relationship must be 1-100 characters", field="relationship")
-        self.contact_name = name
-        self.relationship = rel
+        self.contact_name = sanitize_required_text(
+            self.contact_name, field="contact_name", max_length=255
+        )
+        self.relationship = sanitize_required_text(
+            self.relationship, field="relationship", max_length=100
+        )
+        self.address = sanitize_optional_text(
+            self.address, field="address", max_length=1000, multiline=True
+        )
 
         primary_phone = PhoneNumber(self.phone)
         self.phone = primary_phone.value

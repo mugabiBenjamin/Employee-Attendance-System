@@ -8,7 +8,7 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response, status
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field
 
 from app.application.dto.auth import (
     AuthenticatedUserDTO,
@@ -33,6 +33,7 @@ from app.presentation.dependencies.auth import (
     get_auth_service,
     get_current_actor,
 )
+from app.presentation.validation import OptionalPlainText, PlainText, StrictSchema
 
 REFRESH_COOKIE_NAME = "refresh_token"
 REFRESH_COOKIE_PATH = "/api/v1/auth"
@@ -45,49 +46,45 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 # ---------------------------------------------------------------------------
 
 
-class _StrictSchema(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class LoginRequest(_StrictSchema):
+class LoginRequest(StrictSchema):
     email: EmailStr
     password: str = Field(min_length=1, max_length=256)
-    tenant_slug: str | None = Field(default=None, min_length=1, max_length=100)
+    tenant_slug: PlainText | None = Field(default=None, min_length=1, max_length=100)
     tenant_id: UUID | None = None
 
 
-class LogoutRequest(_StrictSchema):
+class LogoutRequest(StrictSchema):
     revoke_all_sessions: bool = False
 
 
-class PasswordResetRequestBody(_StrictSchema):
+class PasswordResetRequestBody(StrictSchema):
     email: EmailStr
-    tenant_slug: str | None = Field(default=None, min_length=1, max_length=100)
+    tenant_slug: PlainText | None = Field(default=None, min_length=1, max_length=100)
     tenant_id: UUID | None = None
 
 
-class PasswordResetConfirmBody(_StrictSchema):
-    token: str = Field(min_length=16, max_length=512)
+class PasswordResetConfirmBody(StrictSchema):
+    token: PlainText = Field(min_length=16, max_length=512)
     new_password: str = Field(min_length=8, max_length=256)
-    tenant_slug: str | None = Field(default=None, min_length=1, max_length=100)
+    tenant_slug: PlainText | None = Field(default=None, min_length=1, max_length=100)
     tenant_id: UUID | None = None
 
 
-class PasskeyRegisterVerifyBody(_StrictSchema):
+class PasskeyRegisterVerifyBody(StrictSchema):
     credential: dict[str, Any] | str
-    nickname: str | None = Field(default=None, max_length=128)
+    nickname: OptionalPlainText = Field(default=None, max_length=128)
 
 
-class PasskeyLoginOptionsBody(_StrictSchema):
+class PasskeyLoginOptionsBody(StrictSchema):
     email: EmailStr
-    tenant_slug: str | None = Field(default=None, min_length=1, max_length=100)
+    tenant_slug: PlainText | None = Field(default=None, min_length=1, max_length=100)
     tenant_id: UUID | None = None
 
 
-class PasskeyLoginVerifyBody(_StrictSchema):
+class PasskeyLoginVerifyBody(StrictSchema):
     email: EmailStr
     credential: dict[str, Any] | str
-    tenant_slug: str | None = Field(default=None, min_length=1, max_length=100)
+    tenant_slug: PlainText | None = Field(default=None, min_length=1, max_length=100)
     tenant_id: UUID | None = None
 
 
