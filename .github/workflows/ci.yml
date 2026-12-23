@@ -4,32 +4,53 @@ on:
   push:
     branches:
       - main
-      - "feat/**"
-    paths:
-      - "backend/**"
-      - "render.yaml"
-      - ".github/workflows/ci.yml"
-      - ".github/workflows/keep-warm.yml"
   pull_request:
     branches:
       - main
-    paths:
-      - "backend/**"
-      - "render.yaml"
-      - ".github/workflows/ci.yml"
-      - ".github/workflows/keep-warm.yml"
   workflow_dispatch:
 
 concurrency:
   group: backend-ci-${{ github.ref }}
   cancel-in-progress: true
 
-jobs:
-  verify-backend:
-    name: Lint, Typecheck, Migrations & Full Test Pyramid (Python 3.14)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+defaults:
+  run:
+    working-directory: backend
 
+env:
+  DATABASE_URL: postgresql+asyncpg://eas_owner:eas_owner_pass@127.0.0.1:5432/employee_attendance
+  DATABASE_MIGRATION_URL: postgresql+asyncpg://eas_owner:eas_owner_pass@127.0.0.1:5432/employee_attendance
+  DATABASE_APP_URL: postgresql+asyncpg://eas_app:eas_app_pass@127.0.0.1:5432/employee_attendance
+  DATABASE_SSL_MODE: disable
+  TEST_DATABASE_URL: postgresql+asyncpg://eas_owner:eas_owner_pass@127.0.0.1:5432/employee_attendance
+  REDIS_URL: redis://127.0.0.1:6379/0
+  ENVIRONMENT: test
+
+jobs:
+  lint:
+    name: Lint (Ruff)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-backend
+      - name: Ruff lint check
+        run: uv run ruff check app tests alembic
+
+  typecheck:
+    name: Typecheck (Mypy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-backend
+      - name: Mypy static type check
+        run: uv run mypy app
+
+  migrations:
+    name: Migrations Round-Trip
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     services:
       postgres:
         image: postgres:16-alpine
@@ -44,7 +65,53 @@ jobs:
           --health-interval=5s
           --health-timeout=5s
           --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-backend
+      - uses: ./.github/actions/provision-database
+      - name: Alembic migration round-trip (upgrade -> downgrade -> upgrade)
+        run: |
+          uv run alembic downgrade base
+          uv run alembic upgrade head
 
+  unit-tests:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-backend
+      - name: Run Unit tests
+        run: uv run pytest -m unit -v
+
+  contract-tests:
+    name: Contract Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-backend
+      - name: Run OpenAPI Contract tests
+        run: uv run pytest -m contract -v
+
+  integration-tests:
+    name: Integration Tests (Postgres + RLS)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: eas_owner
+          POSTGRES_PASSWORD: eas_owner_pass
+          POSTGRES_DB: employee_attendance
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U eas_owner -d employee_attendance"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
       redis:
         image: redis:7-alpine
         ports:
@@ -54,77 +121,145 @@ jobs:
           --health-interval=5s
           --health-timeout=5s
           --health-retries=10
-
-    env:
-      DATABASE_URL: postgresql+asyncpg://eas_owner:eas_owner_pass@127.0.0.1:5432/employee_attendance
-      DATABASE_MIGRATION_URL: postgresql+asyncpg://eas_owner:eas_owner_pass@127.0.0.1:5432/employee_attendance
-      DATABASE_APP_URL: postgresql+asyncpg://eas_app:eas_app_pass@127.0.0.1:5432/employee_attendance
-      DATABASE_SSL_MODE: disable
-      TEST_DATABASE_URL: postgresql+asyncpg://eas_owner:eas_owner_pass@127.0.0.1:5432/employee_attendance
-      REDIS_URL: redis://127.0.0.1:6379/0
-      ENVIRONMENT: test
-
-    defaults:
-      run:
-        working-directory: backend
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v5
-        with:
-          enable-cache: true
-          cache-dependency-glob: "backend/uv.lock"
-
-      - name: Set up Python 3.14
-        run: uv python install 3.14
-
-      - name: Verify lockfile & sync dependencies
-        run: |
-          uv lock --check
-          uv sync --frozen
-
-      - name: Provision least-privilege PostgreSQL RLS role (eas_app)
-        run: |
-          PGPASSWORD=eas_owner_pass psql -h 127.0.0.1 -U eas_owner -d employee_attendance \
-            -v ON_ERROR_STOP=1 \
-            -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'eas_app') THEN CREATE ROLE eas_app LOGIN PASSWORD 'eas_app_pass' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS; END IF; END \$\$;" \
-            -c "GRANT CONNECT ON DATABASE employee_attendance TO eas_app;" \
-            -c "GRANT USAGE ON SCHEMA public TO eas_app;" \
-            -c "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO eas_app;" \
-            -c "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO eas_app;"
-
-      - name: Ruff lint check
-        run: uv run ruff check app tests alembic
-
-      - name: Mypy static type check
-        run: uv run mypy app
-
-      - name: Alembic migration round-trip (upgrade -> downgrade -> upgrade)
-        run: |
-          uv run alembic upgrade head
-          uv run alembic downgrade base
-          uv run alembic upgrade head
-
-      - name: Run Unit tests
-        run: uv run pytest -m unit -v
-
-      - name: Run OpenAPI Contract tests
-        run: uv run pytest -m contract -v
-
-      - name: Run Integration tests (real Postgres + RLS)
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-backend
+      - uses: ./.github/actions/provision-database
+      - name: Run Integration tests
         run: uv run pytest -m integration -v
 
+  e2e-tests:
+    name: E2E Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: eas_owner
+          POSTGRES_PASSWORD: eas_owner_pass
+          POSTGRES_DB: employee_attendance
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U eas_owner -d employee_attendance"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-backend
+      - uses: ./.github/actions/provision-database
       - name: Run E2E journey tests
         run: uv run pytest -m e2e -v
 
+  failure-tests:
+    name: Failure & Chaos Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: eas_owner
+          POSTGRES_PASSWORD: eas_owner_pass
+          POSTGRES_DB: employee_attendance
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U eas_owner -d employee_attendance"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-backend
+      - uses: ./.github/actions/provision-database
       - name: Run Failure & Chaos tests
         run: uv run pytest -m failure -v
 
+  load-tests:
+    name: Load Tests (Locust)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: eas_owner
+          POSTGRES_PASSWORD: eas_owner_pass
+          POSTGRES_DB: employee_attendance
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U eas_owner -d employee_attendance"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-backend
+      - uses: ./.github/actions/provision-database
       - name: Run Headless Locust Load smoke test
         run: uv run pytest -m load -v
 
+  coverage-gate:
+    name: Coverage Gate (>=80%)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: eas_owner
+          POSTGRES_PASSWORD: eas_owner_pass
+          POSTGRES_DB: employee_attendance
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U eas_owner -d employee_attendance"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-backend
+      - uses: ./.github/actions/provision-database
       - name: Full suite coverage gate (>= 80%)
         run: uv run pytest --cov=app --cov-fail-under=80 --cov-report=term-missing:skip-covered -q

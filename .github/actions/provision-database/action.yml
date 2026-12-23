@@ -1,0 +1,21 @@
+name: Provision Database
+description: Provision the least-privilege eas_app role and apply Alembic migrations
+
+runs:
+  using: composite
+  steps:
+    - name: Provision least-privilege PostgreSQL RLS role (eas_app)
+      shell: bash
+      run: |
+        PGPASSWORD=eas_owner_pass psql -h 127.0.0.1 -U eas_owner -d employee_attendance \
+          -v ON_ERROR_STOP=1 \
+          -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'eas_app') THEN CREATE ROLE eas_app LOGIN PASSWORD 'eas_app_pass' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS; END IF; END \$\$;" \
+          -c "GRANT CONNECT ON DATABASE employee_attendance TO eas_app;" \
+          -c "GRANT USAGE ON SCHEMA public TO eas_app;" \
+          -c "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO eas_app;" \
+          -c "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO eas_app;"
+
+    - name: Apply Alembic migrations
+      shell: bash
+      working-directory: backend
+      run: uv run alembic upgrade head

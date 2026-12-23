@@ -81,29 +81,87 @@ def test_docker_compose_yaml_parses_cleanly_with_postgres_and_redis() -> None:
 
 
 @pytest.mark.unit
-def test_github_ci_workflow_runs_python_314_and_full_test_pyramid() -> None:
-    """Verify .github/workflows/ci.yml parses cleanly and gates all 6 pyramid layers + 80% cov."""
+def test_github_ci_workflow_splits_jobs_and_gates_full_test_pyramid() -> None:
+    """Verify .github/workflows/ci.yml exposes each check as its own job."""
     doc = _load_yaml(REPO_ROOT / ".github" / "workflows" / "ci.yml")
     assert isinstance(doc, dict)
     # PyYAML 1.1 parses bare `on:` as boolean True
     triggers = doc.get("on") or doc.get(True)
     assert isinstance(triggers, dict)
-    assert "backend/**" in triggers["push"]["paths"]
+    assert triggers["push"]["branches"] == ["main"]
+    assert triggers["pull_request"]["branches"] == ["main"]
+    assert "paths" not in triggers["pull_request"]
 
-    job = doc["jobs"]["verify-backend"]
-    assert "postgres" in job["services"]
-    assert "redis" in job["services"]
+    jobs = doc["jobs"]
+    expected_jobs = {
+        "lint",
+        "typecheck",
+        "migrations",
+        "unit-tests",
+        "contract-tests",
+        "integration-tests",
+        "e2e-tests",
+        "failure-tests",
+        "load-tests",
+        "coverage-gate",
+    }
+    assert expected_jobs <= jobs.keys()
+    for job_name in expected_jobs:
+        assert jobs[job_name]["name"]
 
-    step_runs = "\n".join(str(step.get("run", "")) for step in job["steps"])
-    assert "3.14" in step_runs
-    assert "uv sync --frozen" in step_runs
+    step_runs = "\n".join(str(step.get("run", "")) for step in jobs["lint"]["steps"])
     assert "ruff check" in step_runs
+
+    step_runs = "\n".join(str(step.get("run", "")) for step in jobs["typecheck"]["steps"])
     assert "mypy app" in step_runs
-    assert "alembic upgrade head" in step_runs
+
+    step_runs = "\n".join(str(step.get("run", "")) for step in jobs["migrations"]["steps"])
     assert "alembic downgrade base" in step_runs
-    for marker in ("unit", "contract", "integration", "e2e", "failure", "load"):
+    assert "alembic upgrade head" in step_runs
+
+    for job_name, marker in (
+        ("unit-tests", "unit"),
+        ("contract-tests", "contract"),
+        ("integration-tests", "integration"),
+        ("e2e-tests", "e2e"),
+        ("failure-tests", "failure"),
+        ("load-tests", "load"),
+    ):
+        step_runs = "\n".join(str(step.get("run", "")) for step in jobs[job_name]["steps"])
         assert f"-m {marker}" in step_runs
+
+    step_runs = "\n".join(str(step.get("run", "")) for step in jobs["coverage-gate"]["steps"])
     assert "--cov-fail-under=80" in step_runs
+
+    db_jobs = (
+        "migrations",
+        "integration-tests",
+        "e2e-tests",
+        "failure-tests",
+        "load-tests",
+        "coverage-gate",
+    )
+    for job_name in db_jobs:
+        job = jobs[job_name]
+        assert "postgres" in job["services"]
+        uses = [str(step.get("uses", "")) for step in job["steps"]]
+        assert "./.github/actions/provision-database" in uses
+    for job_name in db_jobs[1:]:
+        assert "redis" in jobs[job_name]["services"]
+
+    setup_action = _load_yaml(REPO_ROOT / ".github" / "actions" / "setup-backend" / "action.yml")
+    setup_runs = "\n".join(str(step.get("run", "")) for step in setup_action["runs"]["steps"])
+    assert "3.14" in setup_runs
+    assert "uv sync --frozen" in setup_runs
+
+    provision_action = _load_yaml(
+        REPO_ROOT / ".github" / "actions" / "provision-database" / "action.yml"
+    )
+    provision_runs = "\n".join(
+        str(step.get("run", "")) for step in provision_action["runs"]["steps"]
+    )
+    assert "eas_app" in provision_runs
+    assert "alembic upgrade head" in provision_runs
 
 
 @pytest.mark.unit
