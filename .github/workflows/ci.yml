@@ -4,22 +4,9 @@ on:
   push:
     branches:
       - main
-      - "feat/**"
-    paths:
-      - "backend/**"
-      - "render.yaml"
-      - ".github/actions/**"
-      - ".github/workflows/ci.yml"
-      - ".github/workflows/keep-warm.yml"
   pull_request:
     branches:
       - main
-    paths:
-      - "backend/**"
-      - "render.yaml"
-      - ".github/actions/**"
-      - ".github/workflows/ci.yml"
-      - ".github/workflows/keep-warm.yml"
   workflow_dispatch:
 
 concurrency:

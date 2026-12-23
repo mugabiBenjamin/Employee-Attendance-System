@@ -88,7 +88,9 @@ def test_github_ci_workflow_splits_jobs_and_gates_full_test_pyramid() -> None:
     # PyYAML 1.1 parses bare `on:` as boolean True
     triggers = doc.get("on") or doc.get(True)
     assert isinstance(triggers, dict)
-    assert "backend/**" in triggers["push"]["paths"]
+    assert triggers["push"]["branches"] == ["main"]
+    assert triggers["pull_request"]["branches"] == ["main"]
+    assert "paths" not in triggers["pull_request"]
 
     jobs = doc["jobs"]
     expected_jobs = {
