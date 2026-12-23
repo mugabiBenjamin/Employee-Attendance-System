@@ -165,6 +165,8 @@ async def test_db_timeout_and_outage_return_sanitized_rfc7807_without_stack_trac
     broken_mgr = DatabaseManager()
     broken_settings = Settings(
         database_url="postgresql+asyncpg://bad:bad@127.0.0.1:1/nonexistent?connect_timeout=1",
+        database_app_url=None,
+        database_migration_url=None,
         database_ssl_mode="disable",
         db_pool_size=1,
         db_max_overflow=0,

@@ -96,6 +96,8 @@ async def test_health_ready_returns_503_problem_json_when_db_down() -> None:
     """Verify /health/ready fails with RFC 7807 503 when PostgreSQL is unreachable."""
     broken_settings = Settings(
         database_url="postgresql+asyncpg://bad:bad@127.0.0.1:1/nonexistent",
+        database_app_url=None,
+        database_migration_url=None,
         database_ssl_mode="disable",
     )
     broken_mgr = DatabaseManager(broken_settings)
