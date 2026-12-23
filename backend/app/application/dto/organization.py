@@ -16,6 +16,7 @@ from app.domain.enums import (
     validate_permission_exists,
 )
 from app.domain.exceptions import ValidationError
+from app.domain.sanitization import sanitize_optional_text, sanitize_required_text
 from app.domain.value_objects import Email, PhoneNumber
 
 # Sentinel for optional nullable patch fields in update commands.
@@ -52,8 +53,23 @@ class CreateUserCommand:
             )
         if self.employee_type == EmployeeType.ALL:
             raise ValidationError("User cannot have employee_type='all'", field="employee_type")
+        object.__setattr__(
+            self,
+            "first_name",
+            sanitize_required_text(self.first_name, field="first_name", max_length=100),
+        )
+        object.__setattr__(
+            self,
+            "last_name",
+            sanitize_required_text(self.last_name, field="last_name", max_length=100),
+        )
         if self.phone is not None:
             object.__setattr__(self, "phone", PhoneNumber(self.phone).value)
+        object.__setattr__(
+            self,
+            "job_title",
+            sanitize_optional_text(self.job_title, field="job_title", max_length=100),
+        )
         if self.salary is not None and self.salary < Decimal("0"):
             raise ValidationError("salary cannot be negative", field="salary")
 
@@ -74,8 +90,26 @@ class UpdateUserCommand:
     def __post_init__(self) -> None:
         if self.employee_type == EmployeeType.ALL:
             raise ValidationError("User cannot have employee_type='all'", field="employee_type")
+        if self.first_name is not None:
+            object.__setattr__(
+                self,
+                "first_name",
+                sanitize_required_text(self.first_name, field="first_name", max_length=100),
+            )
+        if self.last_name is not None:
+            object.__setattr__(
+                self,
+                "last_name",
+                sanitize_required_text(self.last_name, field="last_name", max_length=100),
+            )
         if self.phone is not _UNSET and self.phone is not None:
             object.__setattr__(self, "phone", PhoneNumber(self.phone).value)
+        if self.job_title is not _UNSET:
+            object.__setattr__(
+                self,
+                "job_title",
+                sanitize_optional_text(self.job_title, field="job_title", max_length=100),
+            )
         if self.salary is not _UNSET and self.salary is not None and self.salary < Decimal("0"):
             raise ValidationError("salary cannot be negative", field="salary")
 
@@ -90,8 +124,26 @@ class UpdateOwnProfileCommand:
     job_title: str | None = _UNSET
 
     def __post_init__(self) -> None:
+        if self.first_name is not None:
+            object.__setattr__(
+                self,
+                "first_name",
+                sanitize_required_text(self.first_name, field="first_name", max_length=100),
+            )
+        if self.last_name is not None:
+            object.__setattr__(
+                self,
+                "last_name",
+                sanitize_required_text(self.last_name, field="last_name", max_length=100),
+            )
         if self.phone is not _UNSET and self.phone is not None:
             object.__setattr__(self, "phone", PhoneNumber(self.phone).value)
+        if self.job_title is not _UNSET:
+            object.__setattr__(
+                self,
+                "job_title",
+                sanitize_optional_text(self.job_title, field="job_title", max_length=100),
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,6 +184,13 @@ class CreateRoleCommand:
     permissions: dict[str, bool] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "description",
+            sanitize_optional_text(
+                self.description, field="description", max_length=1000, multiline=True
+            ),
+        )
         for key, val in self.permissions.items():
             if not validate_permission_exists(key):
                 raise ValidationError(f"Unknown permission: {key!r}", field="permissions")
@@ -147,6 +206,14 @@ class UpdateRoleCommand:
     permissions: dict[str, bool] | None = None
 
     def __post_init__(self) -> None:
+        if self.description is not _UNSET:
+            object.__setattr__(
+                self,
+                "description",
+                sanitize_optional_text(
+                    self.description, field="description", max_length=1000, multiline=True
+                ),
+            )
         if self.permissions is not None:
             for key, val in self.permissions.items():
                 if not validate_permission_exists(key):
@@ -209,13 +276,25 @@ class CreateDepartmentCommand:
     location: str | None = None
 
     def __post_init__(self) -> None:
-        name = self.department_name.strip()
-        if not name or len(name) > 100:
-            raise ValidationError(
-                "department_name must be 1-100 characters",
-                field="department_name",
-            )
-        object.__setattr__(self, "department_name", name)
+        object.__setattr__(
+            self,
+            "department_name",
+            sanitize_required_text(
+                self.department_name, field="department_name", max_length=100
+            ),
+        )
+        object.__setattr__(
+            self,
+            "description",
+            sanitize_optional_text(
+                self.description, field="description", max_length=2000, multiline=True
+            ),
+        )
+        object.__setattr__(
+            self,
+            "location",
+            sanitize_optional_text(self.location, field="location", max_length=255),
+        )
         if self.budget is not None and self.budget < Decimal("0"):
             raise ValidationError("Department budget cannot be negative", field="budget")
 
@@ -230,13 +309,27 @@ class UpdateDepartmentCommand:
 
     def __post_init__(self) -> None:
         if self.department_name is not None:
-            name = self.department_name.strip()
-            if not name or len(name) > 100:
-                raise ValidationError(
-                    "department_name must be 1-100 characters",
-                    field="department_name",
-                )
-            object.__setattr__(self, "department_name", name)
+            object.__setattr__(
+                self,
+                "department_name",
+                sanitize_required_text(
+                    self.department_name, field="department_name", max_length=100
+                ),
+            )
+        if self.description is not _UNSET:
+            object.__setattr__(
+                self,
+                "description",
+                sanitize_optional_text(
+                    self.description, field="description", max_length=2000, multiline=True
+                ),
+            )
+        if self.location is not _UNSET:
+            object.__setattr__(
+                self,
+                "location",
+                sanitize_optional_text(self.location, field="location", max_length=255),
+            )
         if self.budget is not _UNSET and self.budget is not None and self.budget < Decimal("0"):
             raise ValidationError("Department budget cannot be negative", field="budget")
 
@@ -350,6 +443,23 @@ class CreateEmergencyContactCommand:
     is_primary: bool = False
 
     def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "contact_name",
+            sanitize_required_text(self.contact_name, field="contact_name", max_length=255),
+        )
+        object.__setattr__(
+            self,
+            "relationship",
+            sanitize_required_text(self.relationship, field="relationship", max_length=100),
+        )
+        object.__setattr__(
+            self,
+            "address",
+            sanitize_optional_text(
+                self.address, field="address", max_length=1000, multiline=True
+            ),
+        )
         object.__setattr__(self, "phone", PhoneNumber(self.phone).value)
         if self.alternate_phone is not None:
             object.__setattr__(self, "alternate_phone", PhoneNumber(self.alternate_phone).value)
@@ -368,12 +478,32 @@ class UpdateEmergencyContactCommand:
     is_primary: bool | None = None
 
     def __post_init__(self) -> None:
+        if self.contact_name is not None:
+            object.__setattr__(
+                self,
+                "contact_name",
+                sanitize_required_text(self.contact_name, field="contact_name", max_length=255),
+            )
+        if self.relationship is not None:
+            object.__setattr__(
+                self,
+                "relationship",
+                sanitize_required_text(self.relationship, field="relationship", max_length=100),
+            )
         if self.phone is not None:
             object.__setattr__(self, "phone", PhoneNumber(self.phone).value)
         if self.alternate_phone is not _UNSET and self.alternate_phone is not None:
             object.__setattr__(self, "alternate_phone", PhoneNumber(self.alternate_phone).value)
         if self.email is not _UNSET and self.email is not None:
             object.__setattr__(self, "email", Email(self.email).value)
+        if self.address is not _UNSET:
+            object.__setattr__(
+                self,
+                "address",
+                sanitize_optional_text(
+                    self.address, field="address", max_length=1000, multiline=True
+                ),
+            )
 
 
 @dataclass(frozen=True, slots=True)

@@ -8,6 +8,7 @@ from uuid import UUID
 
 from app.domain.enums import EmployeeType, InvitationStatus
 from app.domain.exceptions import BusinessRuleViolationError, ValidationError
+from app.domain.sanitization import sanitize_optional_text
 from app.domain.value_objects import Email
 
 
@@ -35,6 +36,9 @@ class EmployeeInvitation:
 
     def __post_init__(self) -> None:
         self.email = Email(self.email).value
+        self.job_title = sanitize_optional_text(
+            self.job_title, field="job_title", max_length=100
+        )
         if not self.token_hash or len(self.token_hash) < 32:
             raise ValidationError(
                 "token_hash must be a valid cryptographic digest", field="token_hash"

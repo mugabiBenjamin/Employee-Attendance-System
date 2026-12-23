@@ -6,7 +6,7 @@ from datetime import datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field
 
 from app.application.dto.onboarding import (
     AcceptInvitationCommand,
@@ -26,43 +26,47 @@ from app.presentation.dependencies.auth import (
     get_current_actor,
 )
 from app.presentation.dependencies.organization import get_onboarding_service
+from app.presentation.validation import (
+    OptionalPhoneText,
+    OptionalPlainText,
+    PlainText,
+    StrictSchema,
+    TenantSlugText,
+    TimezoneText,
+)
 
 router = APIRouter(prefix="/onboarding", tags=["onboarding"])
 
 
-class _StrictSchema(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class RegisterTenantRequest(_StrictSchema):
-    tenant_slug: str = Field(min_length=1, max_length=63)
-    tenant_name: str = Field(min_length=1, max_length=150)
+class RegisterTenantRequest(StrictSchema):
+    tenant_slug: TenantSlugText = Field(min_length=1, max_length=63)
+    tenant_name: PlainText = Field(min_length=1, max_length=150)
     admin_email: EmailStr
     admin_password: str = Field(min_length=8, max_length=256)
-    admin_first_name: str = Field(min_length=1, max_length=100)
-    admin_last_name: str = Field(min_length=1, max_length=100)
-    timezone: str = Field(default="UTC", min_length=1, max_length=64)
+    admin_first_name: PlainText = Field(min_length=1, max_length=100)
+    admin_last_name: PlainText = Field(min_length=1, max_length=100)
+    timezone: TimezoneText = Field(default="UTC", min_length=1, max_length=64)
     plan: TenantPlan = TenantPlan.FREE
 
 
-class CreateInvitationRequest(_StrictSchema):
+class CreateInvitationRequest(StrictSchema):
     email: EmailStr
     role_id: int = Field(ge=1)
     department_id: int | None = Field(default=None, ge=1)
     supervisor_id: int | None = Field(default=None, ge=1)
     shift_pattern_id: int | None = Field(default=None, ge=1)
     employee_type: EmployeeType = EmployeeType.FULL_TIME
-    job_title: str | None = Field(default=None, max_length=100)
+    job_title: OptionalPlainText = Field(default=None, max_length=100)
 
 
-class AcceptInvitationRequest(_StrictSchema):
-    token: str = Field(min_length=16, max_length=512)
+class AcceptInvitationRequest(StrictSchema):
+    token: PlainText = Field(min_length=16, max_length=512)
     password: str = Field(min_length=8, max_length=256)
-    first_name: str = Field(min_length=1, max_length=100)
-    last_name: str = Field(min_length=1, max_length=100)
-    phone: str | None = Field(default=None, max_length=25)
+    first_name: PlainText = Field(min_length=1, max_length=100)
+    last_name: PlainText = Field(min_length=1, max_length=100)
+    phone: OptionalPhoneText = Field(default=None, max_length=25)
     tenant_id: UUID | None = None
-    tenant_slug: str | None = Field(default=None, max_length=100)
+    tenant_slug: OptionalPlainText = Field(default=None, max_length=100)
 
 
 class TenantResponse(BaseModel):

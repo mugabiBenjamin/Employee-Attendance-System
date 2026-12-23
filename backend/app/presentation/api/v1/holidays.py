@@ -7,7 +7,7 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 from app.application.dto.workforce import (
     _UNSET,
@@ -19,27 +19,24 @@ from app.application.services.holiday_service import HolidayService
 from app.domain.policies import ActorContext
 from app.presentation.dependencies.auth import extract_audit_context, get_current_actor
 from app.presentation.dependencies.workforce import get_holiday_service
+from app.presentation.validation import OptionalMultilineText, PlainText, StrictSchema
 
 router = APIRouter(prefix="/holidays", tags=["holidays"])
 
 
-class _StrictSchema(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class CreateHolidayRequest(_StrictSchema):
-    holiday_name: str = Field(min_length=1, max_length=100)
+class CreateHolidayRequest(StrictSchema):
+    holiday_name: PlainText = Field(min_length=1, max_length=100)
     holiday_date: date
-    description: str | None = Field(default=None, max_length=255)
+    description: OptionalMultilineText = Field(default=None, max_length=255)
     is_recurring: bool = False
     applies_to_all: bool = True
     department_id: int | None = Field(default=None, ge=1)
 
 
-class UpdateHolidayRequest(_StrictSchema):
-    holiday_name: str | None = Field(default=None, min_length=1, max_length=100)
+class UpdateHolidayRequest(StrictSchema):
+    holiday_name: PlainText | None = Field(default=None, min_length=1, max_length=100)
     holiday_date: date | None = None
-    description: str | None = Field(default=None, max_length=255)
+    description: OptionalMultilineText = Field(default=None, max_length=255)
     is_recurring: bool | None = None
     applies_to_all: bool | None = None
     department_id: int | None = Field(default=None, ge=1)

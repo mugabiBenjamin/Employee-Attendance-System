@@ -12,7 +12,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 from app.application.dto.workforce import (
     _UNSET,
@@ -39,6 +39,12 @@ from app.presentation.dependencies.workforce import (
     get_overtime_service,
     get_time_correction_service,
 )
+from app.presentation.validation import (
+    MultilineText,
+    OptionalMultilineText,
+    OptionalPlainText,
+    StrictSchema,
+)
 
 attendance_records_router = APIRouter(prefix="/attendance-records", tags=["attendance-records"])
 attendance_summary_router = APIRouter(prefix="/attendance-summary", tags=["attendance-summary"])
@@ -46,52 +52,48 @@ time_corrections_router = APIRouter(prefix="/time-corrections", tags=["time-corr
 overtime_records_router = APIRouter(prefix="/overtime-records", tags=["overtime-records"])
 
 
-class _StrictSchema(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class ClockRequest(_StrictSchema):
+class ClockRequest(StrictSchema):
     action: Literal["clock_in", "clock_out"]
-    location: str | None = Field(default=None, max_length=255)
+    location: OptionalPlainText = Field(default=None, max_length=255)
     break_duration: int | None = Field(default=None, ge=0)
     target_user_id: int | None = Field(default=None, ge=1)
 
 
-class CreateTimeCorrectionRequest(_StrictSchema):
+class CreateTimeCorrectionRequest(StrictSchema):
     attendance_id: int = Field(ge=1)
-    reason: str = Field(min_length=1, max_length=2000)
+    reason: MultilineText = Field(min_length=1, max_length=2000)
     corrected_clock_in: datetime | None = None
     corrected_clock_out: datetime | None = None
     submit: bool = True
 
 
-class UpdateTimeCorrectionRequest(_StrictSchema):
-    reason: str | None = Field(default=None, min_length=1, max_length=2000)
+class UpdateTimeCorrectionRequest(StrictSchema):
+    reason: MultilineText | None = Field(default=None, min_length=1, max_length=2000)
     corrected_clock_in: datetime | None = None
     corrected_clock_out: datetime | None = None
 
 
-class ApproveTimeCorrectionRequest(_StrictSchema):
+class ApproveTimeCorrectionRequest(StrictSchema):
     approved: bool = True
 
 
-class CreateOvertimeRequest(_StrictSchema):
+class CreateOvertimeRequest(StrictSchema):
     attendance_id: int = Field(ge=1)
     overtime_hours: Decimal = Field(gt=0)
     overtime_rate: Decimal = Field(default=Decimal("1.50"), gt=0)
-    description: str | None = Field(default=None, max_length=255)
+    description: OptionalMultilineText = Field(default=None, max_length=255)
     user_id: int | None = Field(default=None, ge=1)
 
 
-class UpdateOvertimeRequest(_StrictSchema):
+class UpdateOvertimeRequest(StrictSchema):
     overtime_hours: Decimal | None = Field(default=None, gt=0)
     overtime_rate: Decimal | None = Field(default=None, gt=0)
-    description: str | None = Field(default=None, max_length=255)
+    description: OptionalMultilineText = Field(default=None, max_length=255)
 
 
-class ApproveOvertimeRequest(_StrictSchema):
+class ApproveOvertimeRequest(StrictSchema):
     approved: bool = True
-    comments: str | None = Field(default=None, max_length=255)
+    comments: OptionalMultilineText = Field(default=None, max_length=255)
 
 
 class AttendanceRecordResponse(BaseModel):

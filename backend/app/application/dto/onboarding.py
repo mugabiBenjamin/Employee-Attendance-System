@@ -9,6 +9,12 @@ from uuid import UUID
 from app.application.dto.auth import AuthSessionDTO
 from app.domain.enums import EmployeeType, InvitationStatus, RoleName, TenantPlan
 from app.domain.exceptions import ValidationError
+from app.domain.sanitization import (
+    sanitize_optional_text,
+    sanitize_required_text,
+    sanitize_tenant_slug,
+    sanitize_timezone,
+)
 from app.domain.value_objects import Email, PhoneNumber
 
 
@@ -26,30 +32,33 @@ class RegisterTenantCommand:
     plan: TenantPlan = TenantPlan.FREE
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "tenant_slug", self.tenant_slug.strip().lower())
-        object.__setattr__(self, "tenant_name", self.tenant_name.strip())
+        object.__setattr__(self, "tenant_slug", sanitize_tenant_slug(self.tenant_slug))
+        object.__setattr__(
+            self,
+            "tenant_name",
+            sanitize_required_text(self.tenant_name, field="tenant_name", max_length=150),
+        )
         object.__setattr__(self, "admin_email", Email(self.admin_email).value)
         if len(self.admin_password) < 8 or not self.admin_password.strip():
             raise ValidationError(
                 "Admin password must be at least 8 non-whitespace characters",
                 field="admin_password",
             )
-        first = self.admin_first_name.strip()
-        last = self.admin_last_name.strip()
-        if not first or len(first) > 100:
-            raise ValidationError(
-                "admin_first_name must be 1-100 characters", field="admin_first_name"
-            )
-        if not last or len(last) > 100:
-            raise ValidationError(
-                "admin_last_name must be 1-100 characters", field="admin_last_name"
-            )
-        object.__setattr__(self, "admin_first_name", first)
-        object.__setattr__(self, "admin_last_name", last)
-        tz = self.timezone.strip()
-        if not tz or len(tz) > 64:
-            raise ValidationError("timezone must be 1-64 characters", field="timezone")
-        object.__setattr__(self, "timezone", tz)
+        object.__setattr__(
+            self,
+            "admin_first_name",
+            sanitize_required_text(
+                self.admin_first_name, field="admin_first_name", max_length=100
+            ),
+        )
+        object.__setattr__(
+            self,
+            "admin_last_name",
+            sanitize_required_text(
+                self.admin_last_name, field="admin_last_name", max_length=100
+            ),
+        )
+        object.__setattr__(self, "timezone", sanitize_timezone(self.timezone))
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,10 +81,11 @@ class CreateInvitationCommand:
                 field="employee_type",
             )
         if self.job_title is not None:
-            cleaned = self.job_title.strip()
-            if len(cleaned) > 100:
-                raise ValidationError("job_title cannot exceed 100 characters", field="job_title")
-            object.__setattr__(self, "job_title", cleaned or None)
+            object.__setattr__(
+                self,
+                "job_title",
+                sanitize_optional_text(self.job_title, field="job_title", max_length=100),
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,28 +101,29 @@ class AcceptInvitationCommand:
     tenant_slug: str | None = None
 
     def __post_init__(self) -> None:
-        cleaned_token = self.token.strip()
-        if not cleaned_token:
-            raise ValidationError("Invitation token cannot be empty", field="token")
+        cleaned_token = sanitize_required_text(self.token, field="token", max_length=512)
         object.__setattr__(self, "token", cleaned_token)
         if len(self.password) < 8 or not self.password.strip():
             raise ValidationError(
                 "Password must be at least 8 non-whitespace characters",
                 field="password",
             )
-        first = self.first_name.strip()
-        last = self.last_name.strip()
-        if not first or len(first) > 100:
-            raise ValidationError("first_name must be 1-100 characters", field="first_name")
-        if not last or len(last) > 100:
-            raise ValidationError("last_name must be 1-100 characters", field="last_name")
-        object.__setattr__(self, "first_name", first)
-        object.__setattr__(self, "last_name", last)
+        object.__setattr__(
+            self,
+            "first_name",
+            sanitize_required_text(self.first_name, field="first_name", max_length=100),
+        )
+        object.__setattr__(
+            self,
+            "last_name",
+            sanitize_required_text(self.last_name, field="last_name", max_length=100),
+        )
         if self.phone is not None:
             object.__setattr__(self, "phone", PhoneNumber(self.phone).value)
-        if self.tenant_slug is not None:
-            stripped = self.tenant_slug.strip().lower()
-            object.__setattr__(self, "tenant_slug", stripped or None)
+        cleaned_slug = sanitize_optional_text(
+            self.tenant_slug, field="tenant_slug", max_length=100
+        )
+        object.__setattr__(self, "tenant_slug", cleaned_slug.lower() if cleaned_slug else None)
 
 
 @dataclass(frozen=True, slots=True)

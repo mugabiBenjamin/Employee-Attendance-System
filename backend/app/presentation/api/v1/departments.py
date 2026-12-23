@@ -8,7 +8,7 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 from app.application.dto.organization import (
     _UNSET,
@@ -23,38 +23,40 @@ from app.application.services.organization_service import DepartmentService
 from app.domain.policies import ActorContext
 from app.presentation.dependencies.auth import extract_audit_context, get_current_actor
 from app.presentation.dependencies.organization import get_department_service
+from app.presentation.validation import (
+    OptionalMultilineText,
+    OptionalPlainText,
+    PlainText,
+    StrictSchema,
+)
 
 departments_router = APIRouter(prefix="/departments", tags=["departments"])
 user_departments_router = APIRouter(prefix="/user-departments", tags=["user-departments"])
 
 
-class _StrictSchema(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class CreateDepartmentRequest(_StrictSchema):
-    department_name: str = Field(min_length=1, max_length=100)
-    description: str | None = Field(default=None, max_length=2000)
+class CreateDepartmentRequest(StrictSchema):
+    department_name: PlainText = Field(min_length=1, max_length=100)
+    description: OptionalMultilineText = Field(default=None, max_length=2000)
     supervisor_id: int | None = Field(default=None, ge=1)
     budget: Decimal | None = Field(default=None, ge=0)
-    location: str | None = Field(default=None, max_length=255)
+    location: OptionalPlainText = Field(default=None, max_length=255)
 
 
-class UpdateDepartmentRequest(_StrictSchema):
-    department_name: str | None = Field(default=None, min_length=1, max_length=100)
-    description: str | None = Field(default=None, max_length=2000)
+class UpdateDepartmentRequest(StrictSchema):
+    department_name: PlainText | None = Field(default=None, min_length=1, max_length=100)
+    description: OptionalMultilineText = Field(default=None, max_length=2000)
     supervisor_id: int | None = Field(default=None, ge=1)
     budget: Decimal | None = Field(default=None, ge=0)
-    location: str | None = Field(default=None, max_length=255)
+    location: OptionalPlainText = Field(default=None, max_length=255)
 
 
-class AssignUserDepartmentRequest(_StrictSchema):
+class AssignUserDepartmentRequest(StrictSchema):
     user_id: int = Field(ge=1)
     department_id: int = Field(ge=1)
     is_primary: bool = False
 
 
-class UpdateUserDepartmentRequest(_StrictSchema):
+class UpdateUserDepartmentRequest(StrictSchema):
     is_primary: bool
 
 

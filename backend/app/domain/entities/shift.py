@@ -9,6 +9,7 @@ from uuid import UUID
 
 from app.domain.enums import ShiftType
 from app.domain.exceptions import ValidationError
+from app.domain.sanitization import sanitize_required_text
 from app.domain.value_objects import ShiftWindow
 
 
@@ -30,10 +31,9 @@ class ShiftPattern:
     updated_at: datetime | None = None
 
     def __post_init__(self) -> None:
-        name = self.pattern_name.strip()
-        if not name or len(name) > 100:
-            raise ValidationError("pattern_name must be 1-100 characters", field="pattern_name")
-        self.pattern_name = name
+        self.pattern_name = sanitize_required_text(
+            self.pattern_name, field="pattern_name", max_length=100
+        )
         # Enforce window invariants via ShiftWindow value object
         _ = self.window
         if self.deleted_at is not None and self.is_active:

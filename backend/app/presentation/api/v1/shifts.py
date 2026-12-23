@@ -8,7 +8,7 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 from app.application.dto.workforce import (
     _UNSET,
@@ -24,17 +24,14 @@ from app.domain.enums import ShiftType
 from app.domain.policies import ActorContext
 from app.presentation.dependencies.auth import extract_audit_context, get_current_actor
 from app.presentation.dependencies.workforce import get_shift_service
+from app.presentation.validation import PlainText, StrictSchema
 
 shift_patterns_router = APIRouter(prefix="/shift-patterns", tags=["shift-patterns"])
 shift_assignments_router = APIRouter(prefix="/shift-assignments", tags=["shift-assignments"])
 
 
-class _StrictSchema(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class CreateShiftPatternRequest(_StrictSchema):
-    pattern_name: str = Field(min_length=1, max_length=100)
+class CreateShiftPatternRequest(StrictSchema):
+    pattern_name: PlainText = Field(min_length=1, max_length=100)
     shift_type: ShiftType
     start_time: time
     end_time: time
@@ -42,8 +39,8 @@ class CreateShiftPatternRequest(_StrictSchema):
     is_overnight: bool = False
 
 
-class UpdateShiftPatternRequest(_StrictSchema):
-    pattern_name: str | None = Field(default=None, min_length=1, max_length=100)
+class UpdateShiftPatternRequest(StrictSchema):
+    pattern_name: PlainText | None = Field(default=None, min_length=1, max_length=100)
     shift_type: ShiftType | None = None
     start_time: time | None = None
     end_time: time | None = None
@@ -51,14 +48,14 @@ class UpdateShiftPatternRequest(_StrictSchema):
     is_overnight: bool | None = None
 
 
-class CreateShiftAssignmentRequest(_StrictSchema):
+class CreateShiftAssignmentRequest(StrictSchema):
     user_id: int = Field(ge=1)
     pattern_id: int = Field(ge=1)
     effective_from: date
     effective_to: date | None = None
 
 
-class UpdateShiftAssignmentRequest(_StrictSchema):
+class UpdateShiftAssignmentRequest(StrictSchema):
     pattern_id: int | None = Field(default=None, ge=1)
     effective_from: date | None = None
     effective_to: date | None = None

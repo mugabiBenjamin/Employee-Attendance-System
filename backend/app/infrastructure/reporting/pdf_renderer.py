@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import io
 from collections.abc import Sequence
+from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import landscape, letter
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+from app.domain.sanitization import scrub_header_text
 
 
 class ReportLabPdfRenderer:
@@ -21,6 +24,8 @@ class ReportLabPdfRenderer:
         headers: Sequence[str],
         rows: Sequence[Sequence[str]],
     ) -> bytes:
+        clean_title = scrub_header_text(title, max_length=200) or "Attendance Summary Report"
+        escaped_title = escape(clean_title)
         buffer = io.BytesIO()
         doc = SimpleDocTemplate(
             buffer,
@@ -29,11 +34,11 @@ class ReportLabPdfRenderer:
             rightMargin=24,
             topMargin=28,
             bottomMargin=24,
-            title=title,
+            title=clean_title,
         )
         styles = getSampleStyleSheet()
         story = [
-            Paragraph(title, styles["Title"]),
+            Paragraph(escaped_title, styles["Title"]),
             Spacer(1, 12),
         ]
         table_data = [list(headers), *[list(r) for r in rows]]

@@ -8,7 +8,7 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field
 
 from app.application.dto.organization import (
     _UNSET,
@@ -22,44 +22,46 @@ from app.domain.enums import EmployeeType
 from app.domain.policies import ActorContext
 from app.presentation.dependencies.auth import extract_audit_context, get_current_actor
 from app.presentation.dependencies.organization import get_user_service
+from app.presentation.validation import (
+    OptionalPhoneText,
+    OptionalPlainText,
+    PlainText,
+    StrictSchema,
+)
 
 router = APIRouter(prefix="/users", tags=["users"])
 
 
-class _StrictSchema(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class CreateUserRequest(_StrictSchema):
+class CreateUserRequest(StrictSchema):
     email: EmailStr
     password: str = Field(min_length=8, max_length=256)
-    first_name: str = Field(min_length=1, max_length=100)
-    last_name: str = Field(min_length=1, max_length=100)
+    first_name: PlainText = Field(min_length=1, max_length=100)
+    last_name: PlainText = Field(min_length=1, max_length=100)
     hire_date: date | None = None
     employee_type: EmployeeType = EmployeeType.FULL_TIME
-    phone: str | None = Field(default=None, max_length=25)
-    job_title: str | None = Field(default=None, max_length=100)
+    phone: OptionalPhoneText = Field(default=None, max_length=25)
+    job_title: OptionalPlainText = Field(default=None, max_length=100)
     salary: Decimal | None = Field(default=None, ge=0)
     supervisor_id: int | None = Field(default=None, ge=1)
     department_id: int | None = Field(default=None, ge=1)
 
 
-class UpdateUserRequest(_StrictSchema):
-    first_name: str | None = Field(default=None, min_length=1, max_length=100)
-    last_name: str | None = Field(default=None, min_length=1, max_length=100)
-    phone: str | None = Field(default=None, max_length=25)
-    job_title: str | None = Field(default=None, max_length=100)
+class UpdateUserRequest(StrictSchema):
+    first_name: PlainText | None = Field(default=None, min_length=1, max_length=100)
+    last_name: PlainText | None = Field(default=None, min_length=1, max_length=100)
+    phone: OptionalPhoneText = Field(default=None, max_length=25)
+    job_title: OptionalPlainText = Field(default=None, max_length=100)
     employee_type: EmployeeType | None = None
     salary: Decimal | None = Field(default=None, ge=0)
     supervisor_id: int | None = Field(default=None, ge=1)
     department_id: int | None = Field(default=None, ge=1)
 
 
-class UpdateOwnProfileRequest(_StrictSchema):
-    first_name: str | None = Field(default=None, min_length=1, max_length=100)
-    last_name: str | None = Field(default=None, min_length=1, max_length=100)
-    phone: str | None = Field(default=None, max_length=25)
-    job_title: str | None = Field(default=None, max_length=100)
+class UpdateOwnProfileRequest(StrictSchema):
+    first_name: PlainText | None = Field(default=None, min_length=1, max_length=100)
+    last_name: PlainText | None = Field(default=None, min_length=1, max_length=100)
+    phone: OptionalPhoneText = Field(default=None, max_length=25)
+    job_title: OptionalPlainText = Field(default=None, max_length=100)
 
 
 class UserResponse(BaseModel):

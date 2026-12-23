@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
 from app.domain.enums import TenantPlan
 from app.domain.exceptions import ValidationError
-
-_SLUG_PATTERN = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+from app.domain.sanitization import (
+    sanitize_required_text,
+    sanitize_tenant_slug,
+    sanitize_timezone,
+)
 
 
 @dataclass(slots=True)
@@ -28,28 +30,9 @@ class Tenant:
     updated_at: datetime | None = None
 
     def __post_init__(self) -> None:
-        normalized_slug = self.slug.strip().lower()
-        if not _SLUG_PATTERN.match(normalized_slug):
-            raise ValidationError(
-                f"Invalid tenant slug {self.slug!r}: must be 1-63 lowercase "
-                "alphanumeric/hyphen chars",
-                field="slug",
-            )
-        self.slug = normalized_slug
-
-        normalized_name = self.name.strip()
-        if not normalized_name or len(normalized_name) > 150:
-            raise ValidationError(
-                "Tenant name must be 1-150 non-whitespace characters", field="name"
-            )
-        self.name = normalized_name
-
-        normalized_tz = self.timezone.strip()
-        if not normalized_tz or len(normalized_tz) > 64:
-            raise ValidationError(
-                "Tenant timezone must be a non-empty IANA timezone name", field="timezone"
-            )
-        self.timezone = normalized_tz
+        self.slug = sanitize_tenant_slug(self.slug, field="slug")
+        self.name = sanitize_required_text(self.name, field="name", max_length=150)
+        self.timezone = sanitize_timezone(self.timezone, field="timezone")
 
         if self.deleted_at is not None and self.is_active:
             raise ValidationError(
