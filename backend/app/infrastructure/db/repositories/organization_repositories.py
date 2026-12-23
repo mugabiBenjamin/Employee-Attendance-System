@@ -1,4 +1,4 @@
-"""Concrete async SQLAlchemy repositories for Phase 3 onboarding and org domains."""
+"""Concrete async SQLAlchemy repositories for onboarding and organization domains."""
 
 from __future__ import annotations
 

@@ -35,7 +35,7 @@ from app.infrastructure.security import (
 )
 from app.presentation.main import create_app
 from tests.integration.conftest import PostgresTestServer
-from tests.integration.phase2.conftest import seed_tenant_with_roles, seed_user_with_role
+from tests.integration.identity.conftest import seed_tenant_with_roles, seed_user_with_role
 
 
 def _summarize_stats(stats_entries: list[dict[str, Any]]) -> dict[str, Any]:
@@ -172,7 +172,7 @@ async def test_headless_locust_load_smoke_against_real_postgres(
         database_url=migrated_pg_server.app_url,
         database_app_url=migrated_pg_server.app_url,
         database_ssl_mode="disable",
-        jwt_secret_key="test-phase6-load-jwt-secret-key-at-least-32-chars",
+        jwt_secret_key="test-load-jwt-secret-key-at-least-32-chars",
         rate_limit_enabled=True,
         metrics_enabled=True,
     )

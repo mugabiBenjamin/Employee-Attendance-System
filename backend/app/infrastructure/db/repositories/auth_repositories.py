@@ -1,4 +1,4 @@
-"""Concrete async SQLAlchemy repositories for Phase 2 identity, hierarchy, and auth aggregates."""
+"""Concrete async SQLAlchemy repositories for identity, hierarchy, and auth aggregates."""
 
 from __future__ import annotations
 

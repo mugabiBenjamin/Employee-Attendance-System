@@ -1,4 +1,4 @@
-"""FastAPI dependency providers for Phase 4 workforce services."""
+"""FastAPI dependency providers for workforce services."""
 
 from __future__ import annotations
 

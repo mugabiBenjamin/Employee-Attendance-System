@@ -11,7 +11,7 @@ import pytest
 from app.infrastructure.db.session import DatabaseManager
 from app.infrastructure.mail import LogMailer
 from httpx import ASGITransport, AsyncClient
-from tests.integration.phase4.conftest import MutableClock, build_phase4_test_app
+from tests.integration.workforce.conftest import MutableClock, build_workforce_test_app
 
 
 def _extract_invite_token(mailer: LogMailer, index: int) -> str:
@@ -24,10 +24,10 @@ def _extract_invite_token(mailer: LogMailer, index: int) -> str:
 async def test_full_attendance_overtime_and_multi_level_leave_journey(
     app_db_manager: DatabaseManager,
 ) -> None:
-    """Full SaaS Phase 4 workforce lifecycle executed strictly via HTTP against real Postgres."""
+    """Full SaaS workforce lifecycle executed strictly via HTTP against real Postgres."""
     clock = MutableClock(datetime(2026, 6, 15, 8, 30, 0, tzinfo=UTC))
     mailer = LogMailer(record_sent=True)
-    app = build_phase4_test_app(app_db_manager, clock=clock, mailer=mailer)
+    app = build_workforce_test_app(app_db_manager, clock=clock, mailer=mailer)
     slug = f"wf-e2e-{uuid.uuid4().hex[:8]}"
 
     transport = ASGITransport(app=app)

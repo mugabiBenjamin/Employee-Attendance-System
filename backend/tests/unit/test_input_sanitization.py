@@ -60,8 +60,8 @@ from app.presentation.api.v1.leave import CreateLeaveRequestBody
 from app.presentation.api.v1.onboarding import RegisterTenantRequest
 from app.presentation.api.v1.users import UpdateUserRequest
 from pydantic import ValidationError as PydanticValidationError
-from tests.unit.phase2.fakes import FakeMailer
-from tests.unit.phase4.fakes import InMemoryWorkforceStore, InMemoryWorkforceUnitOfWork
+from tests.unit.identity.fakes import FakeMailer
+from tests.unit.workforce.fakes import InMemoryWorkforceStore, InMemoryWorkforceUnitOfWork
 
 
 def test_plain_text_normalization_and_control_character_rejection() -> None:

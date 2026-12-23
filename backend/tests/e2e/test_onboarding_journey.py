@@ -13,8 +13,8 @@ from app.infrastructure.db.session import DatabaseManager, SqlAlchemyUnitOfWork
 from app.infrastructure.mail import LogMailer
 from app.presentation.api.v1.auth import REFRESH_COOKIE_NAME
 from httpx import ASGITransport, AsyncClient
-from tests.integration.phase2.conftest import build_phase2_test_app
-from tests.integration.phase2.test_passkeys_webauthn import _VirtualAuthenticator
+from tests.integration.identity.conftest import build_identity_test_app
+from tests.integration.identity.webauthn import VirtualAuthenticator
 
 
 @pytest.mark.asyncio
@@ -24,7 +24,7 @@ async def test_full_multi_tenant_onboarding_journey(
 ) -> None:
     """Complete SaaS onboarding journey from tenant registration to 100% employee checklist."""
     mailer = LogMailer(record_sent=True)
-    app = build_phase2_test_app(app_db_manager, mailer=mailer)
+    app = build_identity_test_app(app_db_manager, mailer=mailer)
     transport = ASGITransport(app=app)
     slug = f"journey-{uuid.uuid4().hex[:8]}"
 
@@ -186,7 +186,7 @@ async def test_full_multi_tenant_onboarding_journey(
         assert status_2["completion_percentage"] == 80
 
         # 8. Employee enrolls a real WebAuthn passkey -> 100% complete!
-        authenticator = _VirtualAuthenticator(rp_id="localhost", origin="https://localhost")
+        authenticator = VirtualAuthenticator(rp_id="localhost", origin="https://localhost")
         reg_opts = (
             await client.post("/api/v1/auth/passkeys/register/options", headers=emp_headers)
         ).json()["options"]

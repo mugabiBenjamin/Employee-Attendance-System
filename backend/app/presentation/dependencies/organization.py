@@ -1,4 +1,4 @@
-"""FastAPI dependency providers for Phase 3 onboarding and organization services."""
+"""FastAPI dependency providers for onboarding and organization services."""
 
 from __future__ import annotations
 

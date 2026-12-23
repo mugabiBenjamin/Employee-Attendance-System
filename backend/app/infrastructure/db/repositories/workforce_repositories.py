@@ -1,4 +1,4 @@
-"""Concrete async SQLAlchemy repositories for Phase 4 attendance, leave, shifts & holidays."""
+"""Concrete async SQLAlchemy repositories for workforce domains."""
 
 from __future__ import annotations
 

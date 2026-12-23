@@ -19,15 +19,15 @@ from app.infrastructure.security import (
 )
 from app.presentation.main import create_app
 from httpx import ASGITransport, AsyncClient
-from tests.integration.phase4.conftest import MutableClock, seed_workforce_tenant
+from tests.integration.workforce.conftest import MutableClock, seed_workforce_tenant
 
 
 def _make_chaos_settings() -> Settings:
     return Settings(
-        app_name="EAS Phase 6 Chaos API",
+        app_name="EAS Resilience Chaos API",
         app_version="0.6.0-test",
         environment="test",
-        jwt_secret_key="test-phase6-chaos-jwt-secret-key-at-least-32-chars",
+        jwt_secret_key="test-resilience-jwt-secret-key-at-least-32-chars",
         access_token_expire_minutes=30,
         refresh_token_expire_days=7,
         cookie_secure=False,

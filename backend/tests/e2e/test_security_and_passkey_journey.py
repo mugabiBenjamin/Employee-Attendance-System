@@ -10,8 +10,8 @@ from app.infrastructure.db.session import DatabaseManager
 from app.infrastructure.mail import LogMailer
 from app.presentation.api.v1.auth import REFRESH_COOKIE_NAME
 from httpx import ASGITransport, AsyncClient
-from tests.integration.phase2.conftest import build_phase2_test_app
-from tests.integration.phase2.test_passkeys_webauthn import _VirtualAuthenticator
+from tests.integration.identity.conftest import build_identity_test_app
+from tests.integration.identity.webauthn import VirtualAuthenticator
 
 
 def _extract_token_from_email(mailer: LogMailer, index: int) -> str:
@@ -27,7 +27,7 @@ async def test_security_passkey_and_password_reset_full_journey(
 ) -> None:
     """Full security E2E: signup -> invite -> passkey enroll/login -> reset -> session revoke."""
     mailer = LogMailer(record_sent=True)
-    app = build_phase2_test_app(app_db_manager, mailer=mailer)
+    app = build_identity_test_app(app_db_manager, mailer=mailer)
     slug = f"sec-e2e-{uuid.uuid4().hex[:8]}"
 
     transport = ASGITransport(app=app)
@@ -84,7 +84,7 @@ async def test_security_passkey_and_password_reset_full_journey(
         assert initial_refresh_cookie is not None
 
         # 3. Employee enrolls a hardware WebAuthn passkey
-        authenticator = _VirtualAuthenticator(rp_id="localhost", origin="https://localhost")
+        authenticator = VirtualAuthenticator(rp_id="localhost", origin="https://localhost")
         reg_opts_resp = await client.post(
             "/api/v1/auth/passkeys/register/options", headers=emp_headers
         )

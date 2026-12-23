@@ -1,4 +1,4 @@
-"""Phase 4 SECURITY DEFINER helper for CONCURRENTLY refreshing attendance_summary as eas_app.
+"""SECURITY DEFINER helper for CONCURRENTLY refreshing attendance_summary as eas_app.
 
 Revision ID: 0004_phase4_workforce_helpers
 Revises: 0003_phase3_onboarding_org
