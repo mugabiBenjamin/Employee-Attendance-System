@@ -1,1 +1,1 @@
-"""Phase 5 failure/chaos resilience tests."""
+"""Failure and chaos resilience tests."""

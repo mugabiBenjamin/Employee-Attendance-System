@@ -1,4 +1,4 @@
-"""Phase 3 system_logs soft-delete columns and RLS-safe invitation tenant lookup function.
+"""system_logs soft-delete columns and RLS-safe invitation tenant lookup function.
 
 Revision ID: 0003_phase3_onboarding_org
 Revises: 0002_phase2_auth_passkey_columns

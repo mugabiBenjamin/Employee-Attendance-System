@@ -1,4 +1,4 @@
-"""Strict allow-listed DTOs for Phase 4 workforce domains (shifts, holidays, attendance, leave)."""
+"""Strict allow-listed DTOs for workforce domains (shifts, holidays, attendance, leave)."""
 
 from __future__ import annotations
 

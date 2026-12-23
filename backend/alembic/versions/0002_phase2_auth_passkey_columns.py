@@ -1,4 +1,4 @@
-"""Phase 2 auth & passkey columns plus RLS-safe tenant lookup functions for bootstrap auth tokens.
+"""Auth and passkey columns plus RLS-safe tenant lookup functions for bootstrap auth tokens.
 
 Revision ID: 0002_phase2_auth_passkey_columns
 Revises: 0001_initial_multi_tenant_schema
@@ -20,7 +20,7 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    # 1. Align password_reset_tokens and webauthn_credentials with Phase 2 domain entities
+    # 1. Align password_reset_tokens and webauthn_credentials with identity domain entities
     op.add_column(
         "password_reset_tokens",
         sa.Column("ip_address", postgresql.INET(), nullable=True),

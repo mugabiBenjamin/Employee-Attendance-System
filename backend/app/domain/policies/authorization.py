@@ -1,6 +1,6 @@
 """Base authorization policy protocol and actor context (RBAC + ReBAC foundation).
 
-Extended in Phase 2 with resource-specific policy rules while remaining pure Python.
+Includes resource-specific policy primitives while remaining pure Python.
 """
 
 from __future__ import annotations
@@ -137,7 +137,7 @@ class AuthorizationPolicy(Protocol):
 
 
 class BaseAuthorizationPolicy:
-    """Default tenant-isolated RBAC authorization policy extended in Phase 2."""
+    """Default tenant-isolated RBAC authorization policy."""
 
     def authorize(
         self,

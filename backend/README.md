@@ -8,7 +8,7 @@ Designed for local PostgreSQL in development, **Neon Serverless PostgreSQL** in 
 
 ## Architecture Overview
 
-The backend enforces strict inward-only dependencies verified by AST boundary tests (`tests/unit/domain/` & `tests/unit/phase2/`):
+The backend enforces strict inward-only dependencies verified by AST boundary tests (`tests/unit/domain/` & `tests/unit/architecture/`):
 
 ```plaintext
 backend/
